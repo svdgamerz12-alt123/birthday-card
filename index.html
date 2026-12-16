@@ -743,7 +743,7 @@
     try {
       const km = window.location.hash.match(/[#&]k=([A-Za-z0-9_\-]+)/);
       if (km) {
-        try { if (validKey(km[1])) { localStorage.setItem('bday_family_key', km[1]); pendingKeyToast = true; } } catch {}
+        try { const ck = cleanKey(km[1]); if (ck.length >= 40) { localStorage.setItem('bday_family_key', ck); pendingKeyToast = true; } } catch {}
         history.replaceState(null, '', location.pathname + location.search);
       }
     } catch {}
@@ -1173,9 +1173,19 @@
     })();
     const GH_API = `https://api.github.com/repos/${GH.owner}/${GH.repo}`;
     const GH_RAW = `https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/card/`;
-    function validKey(k) { return /^(github_pat_|ghp_)[A-Za-z0-9_]{30,}$/.test(k || ''); }
+    // keys are letters, digits and underscores only: drop spaces, line breaks, invisible characters and quotes that phones add on paste
+    function cleanKey(k) { return String(k || '').replace(/[\s\u200b-\u200f\u2060\ufeff"'`\u201c\u201d\u2018\u2019]/g, '').replace(/[-\u2010-\u2015\u2212]/g, '_'); }
+    function validKey(k) { return cleanKey(k).length >= 40 && /^[A-Za-z0-9_]+$/.test(cleanKey(k)); }
+    async function checkKey(k) {
+      try {
+        const r = await fetch(GH_API, { headers: { Authorization: `Bearer ${cleanKey(k)}`, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+        if (r.status === 401 || r.status === 403 || r.status === 404) return 'bad';
+        const j = await r.json();
+        return j && j.permissions && j.permissions.push ? 'ok' : 'bad';
+      } catch { return 'net'; }
+    }
     const KEY_STORE = 'bday_family_key';
-    const getKey = () => { try { const k = localStorage.getItem(KEY_STORE) || ''; return validKey(k) ? k : ''; } catch { return ''; } };
+    const getKey = () => { try { const k = localStorage.getItem(KEY_STORE) || ''; return validKey(k) ? cleanKey(k) : ''; } catch { return ''; } };
     const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
 
     async function publishCard(key) {
@@ -1249,19 +1259,36 @@
       renderPhotos();
     }
 
-    function updateKeyStatus() {
+    let keyCheckTimer = 0;
+    function setKeyStatus(text, good) {
       const el = document.getElementById('key-status');
       if (!el) return;
-      const typed = document.getElementById('input-gh-key').value.trim();
-      const has = typed ? validKey(typed) : !!getKey();
-      el.textContent = has ? '✅ Key saved on this phone: short links are on.'
-        : typed ? `⚠️ Key is incomplete (${typed.length} characters, it should be about 93). Paste the whole key or open the setup link.`
-        : '⚠️ No key yet: open the setup link or paste the key above once.';
-      el.className = 'mt-1.5 text-[11px] font-semibold ' + (has ? 'text-emerald-300' : 'text-amber-300');
+      el.textContent = text;
+      el.className = 'mt-1.5 text-[11px] font-semibold ' + (good ? 'text-emerald-300' : 'text-amber-300');
+    }
+    function updateKeyStatus() {
+      const typed = document.getElementById('input-gh-key').value;
+      if (!typed.trim()) {
+        setKeyStatus(getKey() ? '✅ Key saved on this phone: short links are on.' : '⚠️ No key yet: open the setup link or paste the key above once.', !!getKey());
+        return;
+      }
+      const bad = cleanKey(typed).match(/[^A-Za-z0-9_]/);
+      if (bad) { setKeyStatus(`⚠️ The key has a character that should not be there: "${bad[0]}". Copy it again with the copy button.`, false); return; }
+      if (cleanKey(typed).length < 40) { setKeyStatus(`⚠️ Key is incomplete (${cleanKey(typed).length} characters, it should be about 93).`, false); return; }
+      setKeyStatus('Checking the key with GitHub…', true);
+      clearTimeout(keyCheckTimer);
+      keyCheckTimer = setTimeout(async () => {
+        const typedNow = document.getElementById('input-gh-key').value;
+        const res = await checkKey(typedNow);
+        if (document.getElementById('input-gh-key').value !== typedNow) return;
+        if (res === 'ok') { setKey(cleanKey(typedNow)); setKeyStatus('✅ Key works and is saved on this phone: short links are on.', true); document.getElementById('copy-setup-link-btn').classList.remove('hidden'); }
+        else if (res === 'bad') setKeyStatus('❌ GitHub did not accept this key. It may be expired or copied wrongly: copy it again with the copy button.', false);
+        else setKeyStatus('⚠️ Could not reach GitHub to check the key. Check your internet.', false);
+      }, 400);
     }
 
     async function buildShareUrl() {
-      const typedKey = document.getElementById('input-gh-key').value.trim();
+      const typedKey = cleanKey(document.getElementById('input-gh-key').value);
       if (typedKey && !validKey(typedKey)) {
         showToast(`The key is incomplete (${typedKey.length} characters, should be about 93). Use the setup link or paste the whole key.`);
         if (state.photos.length) return null;
@@ -1276,7 +1303,8 @@
           showToast('Card saved! Short link ready.');
           return `${b}#latest`;
         } catch (e) {
-          showToast(e.message === 'key' ? 'The family key was not accepted. Paste the key again.' : 'Could not save the card online. Check your internet and try again.');
+          if (e.message === 'key') { setKey(''); }
+          showToast(e.message === 'key' ? 'GitHub did not accept the family key. Copy it again with the copy button and paste it.' : 'Could not save the card online. Check your internet and try again.');
           if (state.photos.length) return null;
         }
       } else if (state.photos.length) {
@@ -1402,12 +1430,11 @@
     document.getElementById('open-share-modal-btn').addEventListener('click', openShareModal);
     document.getElementById('input-gh-key').addEventListener('input', (e) => {
       const v = e.target.value.trim();
-      if (validKey(v)) setKey(v);
-      document.getElementById('copy-setup-link-btn').classList.toggle('hidden', !v);
+      document.getElementById('copy-setup-link-btn').classList.toggle('hidden', !validKey(v) && !getKey());
       updateKeyStatus();
     });
     document.getElementById('copy-setup-link-btn').addEventListener('click', () => {
-      const k = validKey(document.getElementById('input-gh-key').value.trim()) ? document.getElementById('input-gh-key').value.trim() : getKey();
+      const k = validKey(document.getElementById('input-gh-key').value) ? cleanKey(document.getElementById('input-gh-key').value) : getKey();
       if (!k) { showToast('Paste the whole key first.'); return; }
       const b = (document.getElementById('input-hosted-url').value.trim() || state.hostedUrl || window.location.href).split('#')[0].split('?')[0];
       fallbackCopy(`${b}#k=${k}`);
