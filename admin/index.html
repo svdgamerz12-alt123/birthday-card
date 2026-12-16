@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Birthday Card · Key Admin</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #ede9fe;
+    background: radial-gradient(1200px 600px at 20% -10%, #4c1d95 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, #831843 0%, transparent 55%), #0f0a1f; }
+  main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 8px; color: #fcd34d; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  .sub { font-size: 12px; color: #c4b5fd; opacity: .8; margin-top: 2px; }
+  .card { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 12px; color: #c4b5fd; margin: 10px 0 4px; }
+  input, textarea { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #fff; font-size: 14px; font-family: inherit; }
+  input:focus, textarea:focus { outline: none; border-color: #fbbf24; }
+  textarea { min-height: 74px; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  button { cursor: pointer; border: 0; border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 13px; color: #1e1b4b; background: #fbbf24; }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.16); font-weight: 600; }
+  button.danger { background: rgba(244,63,94,.18); color: #fecdd3; border: 1px solid rgba(244,63,94,.4); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .pin { text-align: center; font-size: 28px; letter-spacing: 12px; padding: 14px; }
+  .msg { font-size: 12.5px; margin-top: 10px; min-height: 16px; }
+  .err { color: #fda4af; } .ok { color: #6ee7b7; } .warn { color: #fcd34d; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: rgba(255,255,255,.12); }
+  .badge.valid { background: rgba(16,185,129,.2); color: #6ee7b7; } .badge.bad { background: rgba(244,63,94,.2); color: #fda4af; } .badge.wait { color: #fcd34d; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; color: #ddd6fe; }
+  .keyhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .qr { background: #fff; padding: 10px; border-radius: 12px; display: inline-block; margin-top: 10px; }
+  details { font-size: 12.5px; color: #c4b5fd; margin-top: 12px; line-height: 1.5; }
+  summary { cursor: pointer; color: #fcd34d; }
+  a { color: #fcd34d; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #1e1b4b; border: 1px solid rgba(255,255,255,.2); padding: 10px 16px; border-radius: 99px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .25s; max-width: 92vw; text-align: center; }
+  .toast.show { opacity: 1; }
+  .shake { animation: shake .35s; } @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="toast" class="toast"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(() => {
+  const GH = (() => {
+    const h = location.hostname, p = location.pathname.split('/').filter(Boolean);
+    return /\.github\.io$/.test(h) && p[0] ? { owner: h.split('.')[0], repo: p[0] } : { owner: 'svdgamerz12-alt123', repo: 'birthday-card' };
+  })();
+  const API = `https://api.github.com/repos/${GH.owner}/${GH.repo}`;
+  const APP_URL = `https://${GH.owner}.github.io/${GH.repo}/`;
+  const VAULT_PATH = 'admin/vault.json';
+  const ITER = 600000;
+  const AUTO_LOCK_MS = 5 * 60 * 1000;
+
+  const $app = document.getElementById('app');
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const cleanKey = (k) => String(k || '').replace(/[\s​-‏⁠﻿"'`“”‘’]/g, '').replace(/[-‐-―−]/g, '_');
+  const validShape = (k) => k.length >= 40 && /^[A-Za-z0-9_]+$/.test(k);
+  const validPin = (p) => /^\d{4,12}$/.test(p);
+  const uid = () => Math.random().toString(36).slice(2, 10);
+
+  let toastT = 0;
+  function toast(m) {
+    const t = document.getElementById('toast'); t.textContent = m; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+  async function copy(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); }
+    catch { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove(); }
+    toast(okMsg || 'Copied');
+  }
+
+  // ---------- crypto: PIN -> AES-GCM key (PBKDF2) ----------
+  async function deriveKey(pin, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function seal(pin, obj) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const k = await deriveKey(pin, salt, ITER);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, enc.encode(JSON.stringify(obj))));
+    return { v: 1, kdf: 'PBKDF2-SHA256', iter: ITER, salt: b64(salt), iv: b64(iv), data: b64(ct) };
+  }
+  async function openVault(pin, v) {
+    const k = await deriveKey(pin, unb64(v.salt), v.iter || ITER);
+    return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.data))));
+  }
+
+  // ---------- GitHub ----------
+  async function fetchVault() {
+    let r = await fetch(`${API}/contents/${VAULT_PATH}?ref=main&t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+    if (r.status === 404) return null;
+    if (!r.ok) {
+      r = await fetch(`https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/${VAULT_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error('Could not read the vault (' + r.status + ')');
+    }
+    return JSON.parse(await r.text());
+  }
+  async function checkKey(k) {
+    try {
+      const r = await fetch(API, { headers: { Authorization: 'Bearer ' + k, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      if (r.status === 401) return 'rejected';
+      if (r.status === 403 || r.status === 404) return 'noaccess';
+      const j = await r.json();
+      return j && j.permissions && j.permissions.push ? 'valid' : 'readonly';
+    } catch { return 'offline'; }
+  }
+  async function writeVault(sealed, key) {
+    const hdr = { Authorization: 'Bearer ' + key, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+    for (let a = 0; a < 2; a++) {
+      let sha;
+      const g = await fetch(`${API}/contents/${VAULT_PATH}?ref=main&t=${Date.now()}`, { headers: hdr, cache: 'no-store' });
+      if (g.ok) sha = (await g.json()).sha; else if (g.status !== 404) throw Object.assign(new Error('auth'), { status: g.status });
+      const p = await fetch(`${API}/contents/${VAULT_PATH}`, { method: 'PUT', headers: hdr, body: JSON.stringify({ message: 'Update admin vault', content: b64(enc.encode(JSON.stringify(sealed, null, 1))), sha, branch: 'main' }) });
+      if (p.ok) return;
+      if (p.status === 401 || p.status === 403 || p.status === 404) throw Object.assign(new Error('auth'), { status: p.status });
+      if (p.status !== 409 && p.status !== 422) throw new Error('write ' + p.status);
+    }
+    throw new Error('conflict');
+  }
+
+  // ---------- session ----------
+  let S = { pin: '', data: null, status: {}, lockTimer: 0, tries: 0, lockedUntil: 0 };
+  function armLock() { clearTimeout(S.lockTimer); S.lockTimer = setTimeout(() => lock('Locked after 5 minutes of no use.'), AUTO_LOCK_MS); }
+  function lock(note) { clearTimeout(S.lockTimer); S.pin = ''; S.data = null; S.status = {}; boot(note); }
+  ['click', 'keydown', 'touchstart'].forEach((e) => document.addEventListener(e, () => { if (S.data) armLock(); }, { passive: true }));
+
+  async function persist() {
+    const sealed = await seal(S.pin, S.data);
+    let lastErr;
+    for (const k of S.data.keys) {
+      try { await writeVault(sealed, k.key); return; } catch (e) { lastErr = e; if (e.message !== 'auth') throw e; }
+    }
+    throw lastErr || new Error('No working key to save with');
+  }
+
+  // ---------- views ----------
+  const shell = (inner, topRight = '') => `<div class="top"><div><h1>🎂 Birthday Card · Key Admin</h1><div class="sub">Private key manager for ${esc(GH.owner)}/${esc(GH.repo)}</div></div>${topRight}</div>${inner}`;
+
+  async function boot(note) {
+    $app.innerHTML = shell('<div class="card">Loading…</div>');
+    let vault;
+    try { vault = await fetchVault(); } catch (e) { $app.innerHTML = shell(`<div class="card err">${esc(e.message)}<div class="row"><button id="retry">Try again</button></div></div>`); document.getElementById('retry').onclick = () => boot(); return; }
+    if (!vault) return viewSetup();
+    viewLock(vault, note);
+  }
+
+  function viewSetup() {
+    $app.innerHTML = shell(`
+      <div class="card">
+        <h2>First-time setup</h2>
+        <div class="sub" style="margin:0 0 6px">Choose a PIN and paste your GitHub key once. The keys are then kept encrypted in your repo, so you can open this page from any device with just the PIN.</div>
+        <label>Choose a PIN (4 digits or more; longer is safer)</label>
+        <input id="pin1" class="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="••••">
+        <label>Repeat the PIN</label>
+        <input id="pin2" class="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="12" placeholder="••••">
+        <label>Name for this key</label>
+        <input id="lbl" type="text" value="Main family key">
+        <label>GitHub key (the long one starting with github_pat_)</label>
+        <textarea id="key" spellcheck="false" placeholder="github_pat_..."></textarea>
+        <label>Key expires on (optional, from GitHub)</label>
+        <input id="exp" type="date">
+        <div class="row"><button id="go">Create vault</button></div>
+        <div id="msg" class="msg"></div>
+      </div>`);
+    document.getElementById('go').onclick = async () => {
+      const msg = document.getElementById('msg'), btn = document.getElementById('go');
+      const p1 = document.getElementById('pin1').value, p2 = document.getElementById('pin2').value;
+      const key = cleanKey(document.getElementById('key').value);
+      msg.className = 'msg err';
+      if (!validPin(p1)) { msg.textContent = 'The PIN must be 4 to 12 digits.'; return; }
+      if (p1 !== p2) { msg.textContent = 'The two PINs do not match.'; return; }
+      if (!validShape(key)) { msg.textContent = 'That key looks incomplete or has a wrong character. Copy it again with the copy button on GitHub.'; return; }
+      btn.disabled = true; msg.className = 'msg warn'; msg.textContent = 'Checking the key with GitHub…';
+      const st = await checkKey(key);
+      if (st !== 'valid') { msg.className = 'msg err'; msg.textContent = st === 'offline' ? 'No internet.' : st === 'readonly' ? 'This key can only read. It needs Contents: read and write.' : 'GitHub did not accept this key.'; btn.disabled = false; return; }
+      msg.textContent = 'Creating the encrypted vault…';
+      try {
+        S.pin = p1;
+        S.data = { keys: [{ id: uid(), label: document.getElementById('lbl').value.trim() || 'Family key', key, created: new Date().toISOString().slice(0, 10), expires: document.getElementById('exp').value || '' }] };
+        await persist();
+        S.status = { [S.data.keys[0].id]: 'valid' };
+        armLock(); viewVault(); toast('Vault created');
+      } catch (e) { msg.className = 'msg err'; msg.textContent = 'Could not save: ' + e.message; btn.disabled = false; S.data = null; S.pin = ''; }
+    };
+  }
+
+  function viewLock(vault, note) {
+    $app.innerHTML = shell(`
+      <div class="card" id="lockcard">
+        <h2>Enter your PIN</h2>
+        <input id="pin" class="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="••••" autofocus>
+        <div class="row"><button id="go">Unlock</button></div>
+        <div id="msg" class="msg ${note ? 'warn' : ''}">${esc(note || '')}</div>
+        <details><summary>Forgot the PIN?</summary>
+          The keys are encrypted, so nobody (including me) can read them without the PIN. To start over: delete <span class="mono">admin/vault.json</span> in the repo on GitHub, make a fresh key on GitHub (<a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">your tokens page</a>, Regenerate), then open this page again and set a new PIN.
+        </details>
+      </div>`);
+    const input = document.getElementById('pin'), msg = document.getElementById('msg'), card = document.getElementById('lockcard');
+    const attempt = async () => {
+      const now = Date.now();
+      if (now < S.lockedUntil) { msg.className = 'msg err'; msg.textContent = `Too many tries. Wait ${Math.ceil((S.lockedUntil - now) / 1000)} s.`; return; }
+      const pin = input.value;
+      if (!validPin(pin)) { msg.className = 'msg err'; msg.textContent = 'Enter your PIN (digits only).'; return; }
+      msg.className = 'msg warn'; msg.textContent = 'Unlocking…';
+      try {
+        S.data = await openVault(pin, vault); S.pin = pin; S.tries = 0; S.status = {};
+        armLock(); viewVault();
+      } catch {
+        S.tries++; S.data = null;
+        if (S.tries >= 5) S.lockedUntil = Date.now() + 30000 * (S.tries - 4);
+        msg.className = 'msg err'; msg.textContent = 'Wrong PIN.' + (S.tries >= 5 ? ' Locked for a moment.' : ` (${5 - S.tries} tries left before a pause)`);
+        card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); input.value = ''; input.focus();
+      }
+    };
+    document.getElementById('go').onclick = attempt;
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') attempt(); });
+  }
+
+  const statusBadge = (id) => {
+    const s = S.status[id];
+    if (!s) return '<span class="badge">Not checked</span>';
+    if (s === 'checking') return '<span class="badge wait">Checking…</span>';
+    if (s === 'valid') return '<span class="badge valid">✅ Works</span>';
+    if (s === 'offline') return '<span class="badge wait">Offline</span>';
+    if (s === 'readonly') return '<span class="badge bad">Read-only</span>';
+    return '<span class="badge bad">❌ Rejected / expired</span>';
+  };
+  const daysLeft = (d) => { if (!d) return ''; const n = Math.ceil((new Date(d + 'T23:59:59') - Date.now()) / 864e5); return n < 0 ? ` · expired ${-n} d ago` : ` · ${n} d left`; };
+
+  function viewVault(shown = {}) {
+    const keys = S.data.keys;
+    const newKeyUrl = `https://github.com/settings/personal-access-tokens/new?name=${encodeURIComponent('birthday-card-key-' + (keys.length + 1))}&description=${encodeURIComponent('Birthday card family key')}&target_name=${encodeURIComponent(GH.owner)}&expires_in=30&contents=write`;
+    $app.innerHTML = shell(`
+      ${keys.map((k) => `
+      <div class="card" data-id="${k.id}">
+        <div class="keyhead"><div><h2 style="margin:0">${esc(k.label)}</h2><div class="sub">Added ${esc(k.created || '')}${k.expires ? ' · expires ' + esc(k.expires) + daysLeft(k.expires) : ''}</div></div><div>${statusBadge(k.id)}</div></div>
+        <div class="mono" style="margin-top:10px">${shown[k.id] ? esc(k.key) : esc(k.key.slice(0, 14)) + '••••••••••••••••••'}</div>
+        <div class="row">
+          <button class="ghost" data-act="show">${shown[k.id] ? 'Hide' : 'Show'}</button>
+          <button class="ghost" data-act="copykey">Copy key</button>
+          <button class="ghost" data-act="copylink">Copy setup link</button>
+          <button class="ghost" data-act="qr">QR code</button>
+          <button class="ghost" data-act="check">Check</button>
+          <button class="danger" data-act="remove">Remove</button>
+        </div>
+        <div class="qrbox"></div>
+      </div>`).join('')}
+      <div class="card">
+        <h2>Add another key</h2>
+        <div class="sub" style="margin:0 0 4px">GitHub can only make keys on its own website. Make one there, copy it with the copy button, then save it here so it is never lost.</div>
+        <div class="row"><a href="${newKeyUrl}" target="_blank" rel="noopener"><button class="ghost" type="button">1. Make a new key on GitHub ↗</button></a></div>
+        <details open><summary>What to choose on that page</summary>Repository access: <b>Only select repositories → ${esc(GH.repo)}</b>. Permission is already set to Contents: read and write. Press Generate token and copy it with the copy icon.</details>
+        <label>Name</label><input id="nl" type="text" placeholder="e.g. Mom's phone">
+        <label>2. Paste the key</label><textarea id="nk" spellcheck="false" placeholder="github_pat_..."></textarea>
+        <label>Expires on (optional)</label><input id="ne" type="date">
+        <div class="row"><button id="addkey">Save key</button></div>
+        <div id="msg" class="msg"></div>
+      </div>
+      <div class="card">
+        <h2>PIN &amp; safety</h2>
+        <label>New PIN</label><input id="np1" class="pin" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autocomplete="new-password">
+        <label>Repeat new PIN</label><input id="np2" class="pin" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autocomplete="new-password">
+        <div class="row"><button class="ghost" id="chpin">Change PIN</button></div>
+        <details><summary>How safe is this?</summary>
+          Keys are encrypted with your PIN before they are saved in the repo, so they are never stored in plain text. But the repo is public and a 4-digit PIN only has 10,000 combinations, so someone who found <span class="mono">admin/vault.json</span> could guess it with enough effort. Use 6+ digits if you can. Worst case, a leaked key can only change files in this one repo, and you can revoke it on GitHub any time.
+        </details>
+      </div>`, '<button class="ghost" id="lockbtn">🔒 Lock</button>');
+    document.getElementById('lockbtn').onclick = () => lock();
+
+    $app.querySelectorAll('.card[data-id]').forEach((card) => {
+      const k = keys.find((x) => x.id === card.dataset.id);
+      card.addEventListener('click', async (e) => {
+        const act = e.target.closest('button')?.dataset.act; if (!act) return;
+        const link = `${APP_URL}#k=${k.key}`;
+        if (act === 'show') { shown[k.id] = !shown[k.id]; viewVault(shown); }
+        else if (act === 'copykey') copy(k.key, 'Key copied');
+        else if (act === 'copylink') copy(link, 'Setup link copied. Send it privately; opening it saves the key on that phone.');
+        else if (act === 'qr') {
+          const box = card.querySelector('.qrbox');
+          if (box.firstChild) { box.innerHTML = ''; return; }
+          box.innerHTML = '<div class="qr" id="qrc"></div><div class="sub">Scan with the phone camera and open the link: the key is saved on that phone.</div>';
+          try { new QRCode(box.querySelector('#qrc'), { text: link, width: 230, height: 230, correctLevel: QRCode.CorrectLevel.L }); } catch { box.innerHTML = '<div class="msg err">QR could not be drawn. Use Copy setup link.</div>'; }
+        }
+        else if (act === 'check') { S.status[k.id] = 'checking'; viewVault(shown); S.status[k.id] = await checkKey(k.key); viewVault(shown); }
+        else if (act === 'remove') {
+          if (keys.length < 2) { toast('Keep at least one key: it is used to save the vault.'); return; }
+          if (!confirm(`Remove "${k.label}" from the vault? (Revoke it on GitHub too if it should stop working.)`)) return;
+          S.data.keys = keys.filter((x) => x.id !== k.id);
+          try { await persist(); toast('Removed. To stop it working, revoke it on GitHub.'); } catch (er) { S.data.keys = keys; toast('Could not save: ' + er.message); }
+          viewVault(shown);
+        }
+      });
+    });
+
+    document.getElementById('addkey').onclick = async () => {
+      const msg = document.getElementById('msg'), btn = document.getElementById('addkey');
+      const key = cleanKey(document.getElementById('nk').value), label = document.getElementById('nl').value.trim() || 'Family key';
+      msg.className = 'msg err';
+      if (!validShape(key)) { msg.textContent = 'That key looks incomplete or has a wrong character. Copy it again with the copy button on GitHub.'; return; }
+      if (keys.some((x) => x.key === key)) { msg.textContent = 'This key is already saved.'; return; }
+      btn.disabled = true; msg.className = 'msg warn'; msg.textContent = 'Checking with GitHub…';
+      const st = await checkKey(key);
+      if (st !== 'valid') { msg.className = 'msg err'; msg.textContent = st === 'offline' ? 'No internet.' : st === 'readonly' ? 'This key can only read. It needs Contents: read and write.' : 'GitHub did not accept this key.'; btn.disabled = false; return; }
+      const entry = { id: uid(), label, key, created: new Date().toISOString().slice(0, 10), expires: document.getElementById('ne').value || '' };
+      S.data.keys.push(entry);
+      try { await persist(); S.status[entry.id] = 'valid'; toast('Key saved'); viewVault(shown); }
+      catch (e) { S.data.keys = keys; msg.className = 'msg err'; msg.textContent = 'Could not save: ' + e.message; btn.disabled = false; }
+    };
+    document.getElementById('chpin').onclick = async () => {
+      const a = document.getElementById('np1').value, b = document.getElementById('np2').value;
+      if (!validPin(a)) { toast('The PIN must be 4 to 12 digits.'); return; }
+      if (a !== b) { toast('The two PINs do not match.'); return; }
+      const old = S.pin; S.pin = a;
+      try { await persist(); toast('PIN changed'); document.getElementById('np1').value = ''; document.getElementById('np2').value = ''; }
+      catch (e) { S.pin = old; toast('Could not save: ' + e.message); }
+    };
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
