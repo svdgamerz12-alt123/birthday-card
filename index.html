@@ -1207,7 +1207,7 @@
         const entries = [{ path: 'card/card.json', mode: '100644', type: 'blob', sha: await blob(cardJson, 'utf-8') }];
         const shas = await Promise.all(packed.map((b) => blob(b, 'base64')));
         shas.forEach((sha, i) => entries.push({ path: `card/p${i}.jpg`, mode: '100644', type: 'blob', sha }));
-        const ls = await call('/contents/card?ref=main');
+        const ls = await fetch(`${GH_API}/contents/card?ref=main&t=${Date.now()}`, { headers: hdr, cache: 'no-store' });
         if (ls.ok) {
           for (const f of await ls.json()) {
             const m = /^p(\d+)\.jpg$/.exec(f.name || '');
