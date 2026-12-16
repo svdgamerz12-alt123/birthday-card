@@ -649,7 +649,8 @@
           </label>
           <input id="input-gh-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key your family admin sent (once)"
             class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
-          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">With the key, your card is saved online and the link stays short (<span class="text-amber-300">…/#latest</span>). A new card replaces the previous one. Without it, a long link is used. The key stays only on this phone.</p>
+          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">With the key, your card is saved online and the link stays short (<span class="text-amber-300">…/#latest</span>). A new card replaces the previous one. The key stays only on this phone.</p>
+          <p id="key-status" class="mt-1.5 text-[11px] font-semibold text-amber-300"></p>
           <button id="copy-setup-link-btn" type="button" class="hidden mt-2 w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-amber-300 transition">Copy family setup link (send privately to family)</button>
         </div>
 
@@ -1128,6 +1129,7 @@
     function shrinkPhoto(src, maxDim, quality) {
       return new Promise((resolve) => {
         const img = new Image();
+        if (/^https?:/.test(src)) img.crossOrigin = 'anonymous';
         img.onload = () => {
           const k = Math.min(1, maxDim / Math.max(img.width, img.height));
           const c = document.createElement('canvas');
@@ -1163,38 +1165,62 @@
       return kept;
     }
 
-    // ---------- Stored card (GitHub repo) ----------
+    // ---------- Stored card (GitHub repo: card/card.json + card/p0..n.jpg) ----------
     const GH = (() => {
       const h = location.hostname, p = location.pathname.split('/').filter(Boolean);
       if (/\.github\.io$/.test(h) && p[0]) return { owner: h.split('.')[0], repo: p[0] };
       return { owner: 'svdgamerz12-alt123', repo: 'birthday-card' };
     })();
-    const GH_FILE = `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/card.json`;
+    const GH_API = `https://api.github.com/repos/${GH.owner}/${GH.repo}`;
+    const GH_RAW = `https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/card/`;
     const KEY_STORE = 'bday_family_key';
     const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
     const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
 
     async function publishCard(key) {
-      let packed = [];
-      for (const [d, q] of [[800, 0.74], [640, 0.68], [520, 0.62], [420, 0.55]]) {
-        packed = (await Promise.all(state.photos.map((p) => shrinkPhoto(p, d, q)))).filter(Boolean);
-        if (packed.reduce((n, x) => n + x.length, 0) <= 900000) break;
-      }
-      const json = JSON.stringify({ to: state.to, from: state.from, msg: state.msg, photos: packed, ts: Date.now() });
-      const content = bytesToB64(new TextEncoder().encode(json));
-      const hdr = { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json' };
-      for (let attempt = 0; attempt < 2; attempt++) {
-        let sha;
-        const g = await fetch(`${GH_FILE}?t=${Date.now()}`, { headers: hdr, cache: 'no-store' });
-        if (g.status === 401 || g.status === 403) throw new Error('key');
-        if (g.ok) sha = (await g.json()).sha;
-        const r = await fetch(GH_FILE, {
-          method: 'PUT', headers: { ...hdr, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: `Card for ${state.to} from ${state.from}`, content, sha }),
-        });
-        if (r.ok) return true;
+      const hdr = { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+      const call = async (path, method = 'GET', body) => {
+        const r = await fetch(GH_API + path, { method, headers: hdr, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
         if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('key');
-        if (r.status !== 409 && r.status !== 422) throw new Error('http ' + r.status);
+        return r;
+      };
+      const blob = async (content, encoding) => {
+        const r = await call('/git/blobs', 'POST', { content, encoding });
+        if (!r.ok) throw new Error('http ' + r.status);
+        return (await r.json()).sha;
+      };
+      // sharp but light photos (~100 KB each), encoded one by one
+      const packed = [];
+      for (const src of state.photos.slice(0, 8)) {
+        let b = null;
+        for (const [d, q] of [[720, 0.72], [600, 0.66], [480, 0.6]]) {
+          b = await shrinkPhoto(src, d, q);
+          if (b && b.length * 0.75 <= 130000) break;
+        }
+        if (b) packed.push(b);
+      }
+      const ts = Date.now();
+      const cardJson = JSON.stringify({ to: state.to, from: state.from, msg: state.msg, n: packed.length, ts });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const head = (await (await call('/git/ref/heads/main')).json()).object.sha;
+        const baseTree = (await (await call('/git/commits/' + head)).json()).tree.sha;
+        const entries = [{ path: 'card/card.json', mode: '100644', type: 'blob', sha: await blob(cardJson, 'utf-8') }];
+        const shas = await Promise.all(packed.map((b) => blob(b, 'base64')));
+        shas.forEach((sha, i) => entries.push({ path: `card/p${i}.jpg`, mode: '100644', type: 'blob', sha }));
+        const ls = await call('/contents/card?ref=main');
+        if (ls.ok) {
+          for (const f of await ls.json()) {
+            const m = /^p(\d+)\.jpg$/.exec(f.name || '');
+            if (m && +m[1] >= packed.length) entries.push({ path: 'card/' + f.name, mode: '100644', type: 'blob', sha: null });
+          }
+        }
+        const tr = await call('/git/trees', 'POST', { base_tree: baseTree, tree: entries });
+        if (!tr.ok) throw new Error('http ' + tr.status);
+        const cm = await call('/git/commits', 'POST', { message: `Card for ${state.to} from ${state.from}`, tree: (await tr.json()).sha, parents: [head] });
+        if (!cm.ok) throw new Error('http ' + cm.status);
+        const up = await call('/git/refs/heads/main', 'PATCH', { sha: (await cm.json()).sha });
+        if (up.ok) return ts;
+        if (up.status !== 409 && up.status !== 422) throw new Error('http ' + up.status);
       }
       throw new Error('conflict');
     }
@@ -1203,12 +1229,12 @@
       showToast('Opening your card…');
       let data = null;
       try {
-        const r = await fetch(`${GH_FILE}?t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+        const r = await fetch(`${GH_API}/contents/card/card.json?ref=main&t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
         if (r.ok) data = await r.json();
       } catch {}
       if (!data) {
         try {
-          const r = await fetch(`https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/card.json?t=${Date.now()}`, { cache: 'no-store' });
+          const r = await fetch(`${GH_RAW}card.json?t=${Date.now()}`, { cache: 'no-store' });
           if (r.ok) data = await r.json();
         } catch {}
       }
@@ -1216,9 +1242,18 @@
       state.to = data.to || state.to;
       state.from = data.from || state.from;
       state.msg = data.msg || state.msg;
-      state.photos = (data.photos || []).filter((x) => typeof x === 'string' && /^[A-Za-z0-9+/=]+$/.test(x)).map((x) => JPEG_PREFIX + x);
+      state.photos = Array.from({ length: Math.min(8, data.n || 0) }, (_, i) => `${GH_RAW}p${i}.jpg?v=${data.ts || 0}`);
+      state.photos.forEach((u) => { const im = new Image(); im.decoding = 'async'; im.src = u; }); // warm the cache while the card is being opened
       syncCardText();
       renderPhotos();
+    }
+
+    function updateKeyStatus() {
+      const el = document.getElementById('key-status');
+      if (!el) return;
+      const has = !!(document.getElementById('input-gh-key').value.trim() || getKey());
+      el.textContent = has ? '✅ Key saved on this phone: short links are on.' : '⚠️ No key yet: paste it above once to get short links with sharp photos.';
+      el.className = 'mt-1.5 text-[11px] font-semibold ' + (has ? 'text-emerald-300' : 'text-amber-300');
     }
 
     async function buildShareUrl() {
@@ -1228,14 +1263,17 @@
         showToast('Saving your card…');
         try {
           await publishCard(key);
-          let b = (document.getElementById('input-hosted-url').value.trim() || state.hostedUrl || window.location.href).split('#')[0].split('?')[0];
+          const b = (document.getElementById('input-hosted-url').value.trim() || state.hostedUrl || window.location.href).split('#')[0].split('?')[0];
           showToast('Card saved! Short link ready.');
           return `${b}#latest`;
         } catch (e) {
-          showToast(e.message === 'key' ? 'Family key not accepted — using the long link instead.' : 'Could not save online — using the long link instead.');
+          showToast(e.message === 'key' ? 'The family key was not accepted. Paste the key again.' : 'Could not save the card online. Check your internet and try again.');
+          if (state.photos.length) return null;
         }
+      } else if (state.photos.length) {
+        showToast('Paste the family key in the Family key box first (one time), then try again.');
+        return null;
       }
-      showToast('No family key on this phone: using the long link (small photos). Add the key in Share for a short link.');
       return buildLongShareUrl();
     }
 
@@ -1264,6 +1302,7 @@
     async function openWhatsAppShare() {
       const popup = window.open('', '_blank'); // opened synchronously so mobile browsers don't block it
       const shareUrl = await buildShareUrl();
+      if (!shareUrl) { if (popup) popup.close(); return; }
       const text = `🎂 Happy Birthday ${state.to}! 🎉\nI made an interactive birthday card for you — open it and blow out the candles on your phone!\n\n👉 ${shareUrl}`;
       const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
       const readyBox = document.getElementById('wa-ready-box');
@@ -1277,6 +1316,7 @@
 
     async function copyShareLink() {
       const shareUrl = await buildShareUrl();
+      if (!shareUrl) return;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(shareUrl).then(() => {
           showToast('Link copied — includes your message & photos!');
@@ -1310,6 +1350,7 @@
       document.getElementById('input-hosted-url').value = state.hostedUrl;
       document.getElementById('input-gh-key').value = getKey();
       document.getElementById('copy-setup-link-btn').classList.toggle('hidden', !getKey());
+      updateKeyStatus();
       shareModal.classList.remove('hidden');
     }
 
@@ -1354,6 +1395,7 @@
       const v = e.target.value.trim();
       if (v) setKey(v);
       document.getElementById('copy-setup-link-btn').classList.toggle('hidden', !v);
+      updateKeyStatus();
     });
     document.getElementById('copy-setup-link-btn').addEventListener('click', () => {
       const k = document.getElementById('input-gh-key').value.trim() || getKey();
@@ -1574,7 +1616,7 @@
         const imgClass = state.photos.length === 1
           ? 'w-full max-h-56 object-contain bg-slate-900 rounded-lg'
           : 'w-full aspect-square object-cover rounded-lg';
-        card.innerHTML = `<img src="${src}" alt="Birthday memory ${idx + 1}" class="${imgClass}" />`;
+        card.innerHTML = `<img src="${src}" alt="Birthday memory ${idx + 1}" class="${imgClass}" decoding="async" style="opacity:0;transition:opacity .35s" onload="this.style.opacity=1" onerror="this.style.opacity=1" />`;
         gridEl.appendChild(card);
       });
     }
@@ -1806,6 +1848,7 @@
           downloadKeepsakeCanvas(c);
         };
         img.onerror = () => downloadKeepsakeCanvas(c);
+        if (/^https?:/.test(state.photos[0])) img.crossOrigin = 'anonymous';
         img.src = state.photos[0];
       } else {
         downloadKeepsakeCanvas(c);
