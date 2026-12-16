@@ -640,7 +640,7 @@
           </label>
           <input id="input-hosted-url" type="url" placeholder="https://yourusername.github.io/birthday-card/"
             class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
-          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">Your name, message &amp; photos are packed inside the share link — the receiver sees exactly what you made.</p>
+          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">Your name, message &amp; photos are saved online when you share, so the receiver sees exactly what you made.</p>
         </div>
 
         <div>
@@ -743,7 +743,7 @@
     try {
       const km = window.location.hash.match(/[#&]k=([A-Za-z0-9_\-]+)/);
       if (km) {
-        try { localStorage.setItem('bday_family_key', km[1]); pendingKeyToast = true; } catch {}
+        try { if (validKey(km[1])) { localStorage.setItem('bday_family_key', km[1]); pendingKeyToast = true; } } catch {}
         history.replaceState(null, '', location.pathname + location.search);
       }
     } catch {}
@@ -1173,8 +1173,9 @@
     })();
     const GH_API = `https://api.github.com/repos/${GH.owner}/${GH.repo}`;
     const GH_RAW = `https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/card/`;
+    function validKey(k) { return /^(github_pat_|ghp_)[A-Za-z0-9_]{30,}$/.test(k || ''); }
     const KEY_STORE = 'bday_family_key';
-    const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
+    const getKey = () => { try { const k = localStorage.getItem(KEY_STORE) || ''; return validKey(k) ? k : ''; } catch { return ''; } };
     const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
 
     async function publishCard(key) {
@@ -1251,13 +1252,21 @@
     function updateKeyStatus() {
       const el = document.getElementById('key-status');
       if (!el) return;
-      const has = !!(document.getElementById('input-gh-key').value.trim() || getKey());
-      el.textContent = has ? '✅ Key saved on this phone: short links are on.' : '⚠️ No key yet: paste it above once to get short links with sharp photos.';
+      const typed = document.getElementById('input-gh-key').value.trim();
+      const has = typed ? validKey(typed) : !!getKey();
+      el.textContent = has ? '✅ Key saved on this phone: short links are on.'
+        : typed ? `⚠️ Key is incomplete (${typed.length} characters, it should be about 93). Paste the whole key or open the setup link.`
+        : '⚠️ No key yet: open the setup link or paste the key above once.';
       el.className = 'mt-1.5 text-[11px] font-semibold ' + (has ? 'text-emerald-300' : 'text-amber-300');
     }
 
     async function buildShareUrl() {
-      const key = (document.getElementById('input-gh-key').value.trim()) || getKey();
+      const typedKey = document.getElementById('input-gh-key').value.trim();
+      if (typedKey && !validKey(typedKey)) {
+        showToast(`The key is incomplete (${typedKey.length} characters, should be about 93). Use the setup link or paste the whole key.`);
+        if (state.photos.length) return null;
+      }
+      const key = validKey(typedKey) ? typedKey : getKey();
       if (key) {
         setKey(key);
         showToast('Saving your card…');
@@ -1393,13 +1402,13 @@
     document.getElementById('open-share-modal-btn').addEventListener('click', openShareModal);
     document.getElementById('input-gh-key').addEventListener('input', (e) => {
       const v = e.target.value.trim();
-      if (v) setKey(v);
+      if (validKey(v)) setKey(v);
       document.getElementById('copy-setup-link-btn').classList.toggle('hidden', !v);
       updateKeyStatus();
     });
     document.getElementById('copy-setup-link-btn').addEventListener('click', () => {
-      const k = document.getElementById('input-gh-key').value.trim() || getKey();
-      if (!k) return;
+      const k = validKey(document.getElementById('input-gh-key').value.trim()) ? document.getElementById('input-gh-key').value.trim() : getKey();
+      if (!k) { showToast('Paste the whole key first.'); return; }
       const b = (document.getElementById('input-hosted-url').value.trim() || state.hostedUrl || window.location.href).split('#')[0].split('?')[0];
       fallbackCopy(`${b}#k=${k}`);
       showToast('Setup link copied. Send it privately; opening it saves the key on that phone.');
