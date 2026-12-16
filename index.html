@@ -643,6 +643,15 @@
           <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">Your name, message &amp; photos are packed inside the share link — the receiver sees exactly what you made.</p>
         </div>
 
+        <div>
+          <label for="input-gh-key" class="block text-xs font-medium text-purple-200 mb-1">
+            Family key <span class="text-purple-300/60">(short link, full-quality photos)</span>
+          </label>
+          <input id="input-gh-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key your family admin sent (once)"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
+          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">With the key, your card is saved online and the link stays short (<span class="text-amber-300">…/#latest</span>). A new card replaces the previous one. Without it, a long link is used. The key stays only on this phone.</p>
+        </div>
+
         <div class="pt-2 flex flex-col gap-2">
           <button type="submit"
             class="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm transition">
@@ -716,6 +725,7 @@
     }
     const JPEG_PREFIX = 'data:image/jpeg;base64,';
     let sharedCard = null;
+    let pendingLatest = false;
     function bytesToB64(u8) {
       let bin = '';
       for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
@@ -731,7 +741,10 @@
       const hash = window.location.hash;
       const m2 = hash.match(/[#&]c=([^&]+)/);
       const m1 = hash.match(/[#&]card=([^&]+)/);
-      if (m2) {
+      if (/^#latest\b/.test(hash)) {
+        pendingLatest = true;
+        sharedCard = { photos: [] };
+      } else if (m2) {
         // compact format: [2-byte header length][JSON header][raw JPEG bytes...]
         const u8 = b64uToBytes(m2[1]);
         const hl = (u8[0] << 8) | u8[1];
@@ -1141,7 +1154,82 @@
       return kept;
     }
 
+    // ---------- Stored card (GitHub repo) ----------
+    const GH = (() => {
+      const h = location.hostname, p = location.pathname.split('/').filter(Boolean);
+      if (/\.github\.io$/.test(h) && p[0]) return { owner: h.split('.')[0], repo: p[0] };
+      return { owner: 'svdgamerz12-alt123', repo: 'birthday-card' };
+    })();
+    const GH_FILE = `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/card.json`;
+    const KEY_STORE = 'bday_family_key';
+    const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
+    const setKey = (k) => { try { k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); } catch {} };
+
+    async function publishCard(key) {
+      let packed = [];
+      for (const [d, q] of [[800, 0.74], [640, 0.68], [520, 0.62], [420, 0.55]]) {
+        packed = (await Promise.all(state.photos.map((p) => shrinkPhoto(p, d, q)))).filter(Boolean);
+        if (packed.reduce((n, x) => n + x.length, 0) <= 900000) break;
+      }
+      const json = JSON.stringify({ to: state.to, from: state.from, msg: state.msg, photos: packed, ts: Date.now() });
+      const content = bytesToB64(new TextEncoder().encode(json));
+      const hdr = { Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json' };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let sha;
+        const g = await fetch(`${GH_FILE}?t=${Date.now()}`, { headers: hdr, cache: 'no-store' });
+        if (g.status === 401 || g.status === 403) throw new Error('key');
+        if (g.ok) sha = (await g.json()).sha;
+        const r = await fetch(GH_FILE, {
+          method: 'PUT', headers: { ...hdr, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `Card for ${state.to} from ${state.from}`, content, sha }),
+        });
+        if (r.ok) return true;
+        if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('key');
+        if (r.status !== 409 && r.status !== 422) throw new Error('http ' + r.status);
+      }
+      throw new Error('conflict');
+    }
+
+    async function loadLatest() {
+      showToast('Opening your card…');
+      let data = null;
+      try {
+        const r = await fetch(`${GH_FILE}?t=${Date.now()}`, { headers: { Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+        if (r.ok) data = await r.json();
+      } catch {}
+      if (!data) {
+        try {
+          const r = await fetch(`https://raw.githubusercontent.com/${GH.owner}/${GH.repo}/main/card.json?t=${Date.now()}`, { cache: 'no-store' });
+          if (r.ok) data = await r.json();
+        } catch {}
+      }
+      if (!data) { showToast('Could not load the card. Check your internet and reload.'); return; }
+      state.to = data.to || state.to;
+      state.from = data.from || state.from;
+      state.msg = data.msg || state.msg;
+      state.photos = (data.photos || []).filter((x) => typeof x === 'string' && /^[A-Za-z0-9+/=]+$/.test(x)).map((x) => JPEG_PREFIX + x);
+      syncCardText();
+      renderPhotos();
+    }
+
     async function buildShareUrl() {
+      const key = (document.getElementById('input-gh-key').value.trim()) || getKey();
+      if (key) {
+        setKey(key);
+        showToast('Saving your card…');
+        try {
+          await publishCard(key);
+          let b = (document.getElementById('input-hosted-url').value.trim() || state.hostedUrl || window.location.href).split('#')[0].split('?')[0];
+          showToast('Card saved! Short link ready.');
+          return `${b}#latest`;
+        } catch (e) {
+          showToast(e.message === 'key' ? 'Family key not accepted — using the long link instead.' : 'Could not save online — using the long link instead.');
+        }
+      }
+      return buildLongShareUrl();
+    }
+
+    async function buildLongShareUrl() {
       const baseInput = document.getElementById('input-hosted-url').value.trim();
       let base = baseInput || state.hostedUrl;
       if (!base) {
@@ -1210,6 +1298,7 @@
       document.getElementById('input-sender').value = state.from;
       document.getElementById('input-message').value = state.msg;
       document.getElementById('input-hosted-url').value = state.hostedUrl;
+      document.getElementById('input-gh-key').value = getKey();
       shareModal.classList.remove('hidden');
     }
 
@@ -1708,6 +1797,7 @@
     loadSavedMemories();
     syncReactionsUI();
     renderPhotos();
+    if (pendingLatest) loadLatest();
   </script>
 </body>
 </html>
