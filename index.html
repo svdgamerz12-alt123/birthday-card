@@ -1,0 +1,1655 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Happy Birthday! Interactive Surprise Card</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap');
+
+    :root {
+      --bg-dark: #0f0a1e;
+      --bg-celebrate: #1a1033;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at 50% 25%, #231645 0%, #0f0a1e 70%);
+      color: #f8fafc;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      transition: background 1s ease;
+    }
+
+    body.celebrating {
+      background: radial-gradient(circle at 50% 20%, #3b1d5e 0%, #170e2e 65%, #0d081c 100%);
+    }
+
+    .font-serif-display {
+      font-family: 'Playfair Display', Georgia, serif;
+    }
+
+    /* Floating ambient particles */
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(1); opacity: 0; }
+      15% { opacity: 0.6; }
+      85% { opacity: 0.4; }
+      100% { transform: translateY(-100vh) scale(0.6); opacity: 0; }
+    }
+
+    .sparkle-dot {
+      position: fixed;
+      bottom: -20px;
+      border-radius: 9999px;
+      pointer-events: none;
+      animation: floatUp linear infinite;
+      z-index: 0;
+    }
+
+    /* Candle Flame Animations */
+    @keyframes flicker {
+      0%, 100% { transform: translateX(-50%) scaleY(1) scaleX(1) rotate(var(--lean, 0deg)); }
+      25% { transform: translateX(-50%) scaleY(1.08) scaleX(0.94) rotate(calc(var(--lean, 0deg) - 2deg)); }
+      50% { transform: translateX(-50%) scaleY(0.95) scaleX(1.04) rotate(calc(var(--lean, 0deg) + 2deg)); }
+      75% { transform: translateX(-50%) scaleY(1.05) scaleX(0.97) rotate(calc(var(--lean, 0deg) - 1deg)); }
+    }
+
+    .flame-wrap {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      width: 24px;
+      height: 40px;
+      transform-origin: bottom center;
+      transform: translateX(-50%) rotate(var(--lean, 0deg)) scale(var(--flame-scale, 1));
+      transition: opacity 0.25s ease, transform 0.08s ease-out;
+      pointer-events: none;
+    }
+
+    .flame-outer {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      width: 20px;
+      height: 36px;
+      background: radial-gradient(ellipse at 50% 80%, #fff7ed 0%, #fde047 35%, #f97316 75%, rgba(239, 68, 68, 0) 100%);
+      border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+      transform: translateX(-50%);
+      animation: flicker 0.35s infinite ease-in-out;
+      filter: drop-shadow(0 0 12px rgba(251, 146, 60, 0.9)) drop-shadow(0 0 28px rgba(250, 204, 21, 0.6));
+    }
+
+    .flame-inner {
+      position: absolute;
+      bottom: 3px;
+      left: 50%;
+      width: 10px;
+      height: 18px;
+      background: radial-gradient(ellipse at 50% 85%, #ffffff 20%, #fef08a 75%, transparent 100%);
+      border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+      transform: translateX(-50%);
+    }
+
+    /* Smoke wisp when blown out */
+    @keyframes smokeRise {
+      0% { transform: translateX(-50%) translateY(0) scale(0.5); opacity: 0.85; }
+      50% { transform: translateX(-42%) translateY(-28px) scale(1.2); opacity: 0.45; }
+      100% { transform: translateX(-58%) translateY(-60px) scale(1.8); opacity: 0; }
+    }
+
+    .smoke-wisp {
+      position: absolute;
+      bottom: 100%;
+      left: 50%;
+      width: 12px;
+      height: 26px;
+      background: radial-gradient(circle, rgba(226, 232, 240, 0.7) 0%, rgba(148, 163, 184, 0) 70%);
+      border-radius: 50%;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .smoke-wisp.active {
+      animation: smokeRise 1.4s ease-out forwards;
+    }
+
+    /* Envelope pulse */
+    @keyframes gentlePulse {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-6px) scale(1.015); }
+    }
+    .envelope-float {
+      animation: gentlePulse 3s ease-in-out infinite;
+    }
+
+    /* Card reveal entrance */
+    @keyframes cardPop {
+      0% { opacity: 0; transform: translateY(24px) scale(0.95); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .card-reveal {
+      animation: cardPop 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* Gift box wobble */
+    @keyframes giftWobble {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(-4deg); }
+      75% { transform: rotate(4deg); }
+    }
+    .gift-btn:hover:not(.opened) {
+      animation: giftWobble 0.45s ease-in-out infinite;
+    }
+
+    /* Hide scrollbar cleanly */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 9999px; }
+
+    /* Letter-Type Envelope Lift Animation */
+    .env-perspective { perspective: 1000px; }
+    .env-pocket {
+      height: 256px;
+      transition: height 0.65s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease;
+    }
+    .env-wrapper.open .env-pocket {
+      height: 76px;
+    }
+    .env-flap {
+      transform-origin: top center;
+      transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.35s ease;
+      backface-visibility: hidden;
+    }
+    .env-wrapper.open .env-flap {
+      transform: rotateX(180deg);
+      opacity: 0.35;
+    }
+    @keyframes liftLetterOut {
+      0% { transform: translateY(88px) scale(0.92); opacity: 0; }
+      55% { transform: translateY(-10px) scale(1.02); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .env-letter-sheet {
+      transition: transform 0.75s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.45s ease;
+    }
+    .env-wrapper:not(.open) .env-letter-sheet {
+      transform: translateY(80px) scale(0.92);
+      opacity: 0;
+      pointer-events: none;
+      max-height: 0;
+      overflow: hidden;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      border-width: 0;
+    }
+    .env-wrapper.open .env-letter-sheet {
+      animation: liftLetterOut 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between min-h-[100dvh] p-4 sm:p-6 relative">
+
+  <!-- Ambient Background Sparkles Container -->
+  <div id="sparkles-container" class="fixed inset-0 pointer-events-none overflow-hidden z-0"></div>
+
+  <!-- Top Utility Bar -->
+  <header class="w-full max-w-md flex items-center justify-between z-20 pt-1">
+    <div class="flex items-center gap-2">
+      <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white/10 border border-white/15 text-amber-300">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+      </span>
+      <span class="text-xs font-medium tracking-wider uppercase text-purple-200/80">Birthday Surprise</span>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="sound-toggle-btn" type="button" aria-label="Toggle sound"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-medium text-slate-200 transition">
+        <svg id="sound-icon" class="w-3.5 h-3.5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        <span id="sound-label">Sound On</span>
+      </button>
+
+      <button id="open-share-modal-btn" type="button"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-xs font-medium text-emerald-200 transition">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
+        <span>Share</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Stage Container -->
+  <main class="w-full max-w-md my-auto py-4 z-10 flex flex-col items-center justify-center">
+
+    <!-- STAGE 1: ENVELOPE / SEALED SURPRISE -->
+    <section id="stage-envelope" class="w-full text-center transition-all duration-500">
+      <div class="envelope-float relative mx-auto w-full max-w-sm rounded-3xl bg-gradient-to-br from-indigo-950/90 via-purple-950/90 to-slate-900/95 border border-purple-400/25 p-7 sm:p-8 shadow-2xl shadow-purple-950/60 backdrop-blur-md">
+        <!-- Decorative top ribbon -->
+        <div class="mx-auto mb-5 w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-400 to-rose-500 flex items-center justify-center shadow-lg shadow-rose-500/30 rotate-3">
+          <svg class="w-8 h-8 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
+        </div>
+
+        <p class="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300/90 mb-2">Special Delivery</p>
+        <h1 class="font-serif-display text-3xl sm:text-4xl font-bold text-white leading-tight mb-3">
+          For <span id="env-recipient" class="text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-300 to-rose-300">Alex</span>
+        </h1>
+        <p class="text-sm text-purple-200/80 mb-7 leading-relaxed">
+          Someone sent you an interactive birthday wish. Tap below to unwrap your cake &amp; reveal your card!
+        </p>
+
+        <button id="open-card-btn" type="button"
+          class="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-rose-500 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold text-base shadow-lg shadow-amber-500/25 transition flex items-center justify-center gap-2">
+          <span>Tap to Open Surprise</span>
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+
+        <p class="mt-4 text-[11px] text-purple-300/60">
+          From <span id="env-sender" class="font-medium text-purple-200">Your Friend</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- STAGE 2: INTERACTIVE CAKE & BLOW CANDLES -->
+    <section id="stage-cake" class="hidden w-full text-center">
+      <div class="rounded-3xl bg-white/[0.05] border border-white/15 p-6 sm:p-7 shadow-2xl backdrop-blur-md">
+        <div class="mb-2">
+          <span id="cake-step-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-semibold">
+            <svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+            <span>Make a Wish</span>
+          </span>
+        </div>
+
+        <h2 class="font-serif-display text-2xl sm:text-3xl font-bold text-white mt-2">
+          Blow out the candles!
+        </h2>
+        <p id="blow-instruction" class="text-xs sm:text-sm text-purple-200/80 mt-1.5 mb-6">
+          Enable your mic &amp; blow gently toward your phone, or hold the button below.
+        </p>
+
+        <!-- Cake Illustration with 3 Interactive Candles -->
+        <div class="relative mx-auto w-64 h-56 flex flex-col items-center justify-end select-none my-2">
+          <!-- Warm Candlelight Halo -->
+          <div id="candle-halo" class="absolute top-2 left-1/2 -translate-x-1/2 w-44 h-44 rounded-full bg-amber-400/20 blur-2xl pointer-events-none transition-opacity duration-500"></div>
+
+          <!-- 3 Candles Row -->
+          <div class="relative z-10 flex items-end justify-center gap-6 mb-[-6px]">
+            <!-- Candle 1 -->
+            <div class="relative flex flex-col items-center">
+              <div id="flame-0" class="flame-wrap">
+                <div class="flame-outer"></div>
+                <div class="flame-inner"></div>
+              </div>
+              <div id="smoke-0" class="smoke-wisp"></div>
+              <div class="w-1 h-2.5 bg-slate-800 rounded-full"></div>
+              <div class="w-4 h-12 rounded-t-md bg-gradient-to-b from-rose-300 to-rose-500 border-x border-white/20 relative overflow-hidden">
+                <div class="absolute inset-0 opacity-30 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,#fff_4px,#fff_8px)]"></div>
+              </div>
+            </div>
+
+            <!-- Candle 2 (Center taller) -->
+            <div class="relative flex flex-col items-center">
+              <div id="flame-1" class="flame-wrap">
+                <div class="flame-outer"></div>
+                <div class="flame-inner"></div>
+              </div>
+              <div id="smoke-1" class="smoke-wisp"></div>
+              <div class="w-1 h-2.5 bg-slate-800 rounded-full"></div>
+              <div class="w-4 h-16 rounded-t-md bg-gradient-to-b from-amber-200 to-amber-500 border-x border-white/20 relative overflow-hidden">
+                <div class="absolute inset-0 opacity-30 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,#fff_4px,#fff_8px)]"></div>
+              </div>
+            </div>
+
+            <!-- Candle 3 -->
+            <div class="relative flex flex-col items-center">
+              <div id="flame-2" class="flame-wrap">
+                <div class="flame-outer"></div>
+                <div class="flame-inner"></div>
+              </div>
+              <div id="smoke-2" class="smoke-wisp"></div>
+              <div class="w-1 h-2.5 bg-slate-800 rounded-full"></div>
+              <div class="w-4 h-12 rounded-t-md bg-gradient-to-b from-sky-300 to-indigo-500 border-x border-white/20 relative overflow-hidden">
+                <div class="absolute inset-0 opacity-30 bg-[repeating-linear-gradient(45deg,transparent,transparent_4px,#fff_4px,#fff_8px)]"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cake Top Tier -->
+          <div class="relative z-10 w-40 h-14 rounded-t-2xl bg-gradient-to-b from-pink-400 to-rose-500 shadow-inner border-t border-pink-200/50 overflow-hidden">
+            <!-- Frosting drips -->
+            <svg viewBox="0 0 160 28" class="w-full h-7 text-amber-50 fill-current drop-shadow-sm">
+              <path d="M0,0 L160,0 L160,12 C152,22 142,22 135,11 C128,24 115,24 108,12 C100,26 88,26 80,11 C72,24 60,24 52,12 C44,23 32,23 25,11 C17,22 7,22 0,12 Z"/>
+            </svg>
+            <!-- Sprinkles -->
+            <span class="absolute top-2 left-6 w-2 h-1 bg-amber-400 rounded-full rotate-12"></span>
+            <span class="absolute top-3 left-16 w-2 h-1 bg-sky-400 rounded-full -rotate-45"></span>
+            <span class="absolute top-2 right-12 w-2 h-1 bg-emerald-400 rounded-full rotate-45"></span>
+            <span class="absolute top-3 right-5 w-2 h-1 bg-rose-400 rounded-full -rotate-12"></span>
+          </div>
+
+          <!-- Cake Bottom Tier -->
+          <div class="relative z-10 w-52 h-16 rounded-t-xl rounded-b-lg bg-gradient-to-b from-purple-500 to-indigo-700 shadow-lg border-t border-purple-300/40 overflow-hidden">
+            <svg viewBox="0 0 208 26" class="w-full h-6 text-pink-200 fill-current">
+              <path d="M0,0 L208,0 L208,10 C198,20 186,20 176,10 C166,22 152,22 142,10 C132,22 118,22 104,10 C90,22 76,22 66,10 C56,22 42,22 32,10 C22,20 10,20 0,10 Z"/>
+            </svg>
+            <div class="absolute bottom-2 inset-x-4 h-1.5 rounded-full bg-white/15"></div>
+          </div>
+
+          <!-- Cake Plate -->
+          <div class="w-60 h-3.5 rounded-full bg-gradient-to-r from-slate-300 via-white to-slate-300 shadow-lg shadow-black/40"></div>
+        </div>
+
+        <!-- Blow Meter -->
+        <div class="mt-5 mb-4">
+          <div class="flex items-center justify-between text-xs text-purple-200/75 mb-1.5">
+            <span id="mic-status-text" class="flex items-center gap-1.5">
+              <span id="mic-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+              <span>Mic not active</span>
+            </span>
+            <span id="candles-left-text" class="font-semibold text-amber-300">3 / 3 lit</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-white/10 overflow-hidden p-0.5">
+            <div id="blow-meter-bar" class="h-full w-0 rounded-full bg-gradient-to-r from-sky-400 via-amber-300 to-rose-400 transition-all duration-75"></div>
+          </div>
+        </div>
+
+        <!-- Controls: Mic Blow + Hold Fallback -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
+          <button id="enable-mic-btn" type="button"
+            class="py-3 px-4 rounded-xl bg-indigo-500 hover:bg-indigo-400 active:scale-[0.98] text-white font-semibold text-sm shadow-md shadow-indigo-500/25 transition flex items-center justify-center gap-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            <span id="enable-mic-label">Use Mic to Blow</span>
+          </button>
+
+          <button id="hold-blow-btn" type="button"
+            class="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 active:scale-[0.98] border border-white/20 text-white font-semibold text-sm transition flex items-center justify-center gap-2 select-none">
+            <svg class="w-4 h-4 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></svg>
+            <span id="hold-blow-label">Hold to Blow</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 3: REVEALED BIRTHDAY CARD (ONE STEP AT A TIME) -->
+    <section id="stage-reveal" class="hidden w-full">
+      <div class="card-reveal rounded-3xl bg-gradient-to-b from-white/[0.09] to-white/[0.04] border border-amber-300/30 p-6 sm:p-7 shadow-2xl backdrop-blur-md">
+        <!-- Header Badge & Step Counter -->
+        <div class="flex items-center justify-between mb-4">
+          <span id="reveal-step-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-300/30 text-emerald-200 text-xs font-semibold">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.8 11.3 2 22l10.7-3.79"/><path d="M4 3h.01"/><path d="M22 8h.01"/><path d="M15 2h.01"/><path d="M22 20h.01"/><path d="m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10"/><path d="m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11c-.11.7-.72 1.22-1.43 1.22H17"/><path d="m11 2 .33.82c.34.86-.2 1.82-1.11 1.98C9.52 4.9 9 5.52 9 6.23V7"/><path d="M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z"/></svg>
+            <span id="reveal-step-label">1 / 4 · Your Letter</span>
+          </span>
+          <button id="relight-btn" type="button"
+            class="inline-flex items-center gap-1 text-xs font-medium text-purple-200/80 hover:text-white transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            <span>Relight Candles</span>
+          </button>
+        </div>
+
+        <!-- Greeting -->
+        <div class="text-center mb-5">
+          <h1 class="font-serif-display text-2xl sm:text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-300 to-rose-300 leading-tight">
+            Happy Birthday, <span id="card-recipient">Alex</span>!
+          </h1>
+        </div>
+
+        <!-- PAGE 1: MAIN LETTER ENVELOPE -->
+        <div id="reveal-page-0" class="reveal-page env-perspective">
+          <div id="letter-env-wrapper" class="env-wrapper rounded-2xl bg-gradient-to-b from-rose-950/80 to-indigo-950/90 border border-amber-300/30 p-4 shadow-xl relative overflow-hidden">
+            <div class="flex items-center justify-between mb-3">
+              <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                <span>Birthday Letter</span>
+              </span>
+              <button id="toggle-letter-env-btn" type="button"
+                class="px-3 py-1 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-[11px] font-semibold text-amber-200 transition">
+                Open Letter
+              </button>
+            </div>
+
+            <!-- Pulled-Out Main Stationery Letter Sheet (lifts up out of the envelope!) -->
+            <div id="env-letter-sheet" class="env-letter-sheet mb-3 rounded-xl bg-[#fffbeb] text-slate-800 p-4 sm:p-5 shadow-xl border border-amber-200 relative z-20">
+              <div class="flex items-center justify-between border-b border-amber-200/80 pb-2 mb-3">
+                <span class="font-serif-display italic text-sm font-semibold text-rose-700">
+                  Dear <span id="letter-to-name">Alex</span>,
+                </span>
+                <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900">
+                  For You
+                </span>
+              </div>
+
+              <p id="card-message" class="text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-line font-medium">
+                Wishing you a year filled with laughter, unforgettable adventures, and everything that makes you smile. Thank you for being such an amazing part of my life!
+              </p>
+
+              <div class="mt-4 pt-3 border-t border-amber-200/80 flex items-center justify-between text-xs text-slate-600">
+                <span>With love,</span>
+                <span id="card-sender" class="font-serif-display font-bold text-rose-700 text-sm">Your Friend</span>
+              </div>
+            </div>
+
+            <!-- Envelope Pocket Visual (starts huge, shrinks to compact size after lifting letter) -->
+            <div id="env-closed-pocket" class="env-pocket relative rounded-xl bg-gradient-to-br from-rose-900/70 via-purple-900/70 to-indigo-950 border border-rose-300/25 flex flex-col items-center justify-center cursor-pointer select-none overflow-hidden touch-pan-x">
+              <div class="env-flap absolute top-0 inset-x-0 h-28 bg-gradient-to-b from-rose-800/85 to-rose-900/95 border-b border-rose-300/25 flex items-end justify-center pb-2"
+                style="clip-path: polygon(0 0, 100% 0, 50% 100%);">
+              </div>
+              <button id="wax-seal-btn" type="button"
+                class="relative z-10 w-14 h-14 rounded-full bg-gradient-to-tr from-amber-500 to-rose-500 border-2 border-amber-200/70 shadow-lg shadow-rose-500/40 flex items-center justify-center text-white hover:scale-105 active:scale-95 transition">
+                <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+              </button>
+              <p id="env-tap-hint" class="relative z-10 mt-2.5 text-xs font-medium text-amber-100/90 text-center px-4">
+                Swipe up or tap the seal to lift your letter
+              </p>
+            </div>
+
+            <!-- Quick Memory Reactions -->
+            <div class="mt-3 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
+              <span class="text-[11px] text-purple-200/70">React:</span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-reaction="❤️" class="reaction-btn px-2.5 py-1 rounded-full bg-white/10 hover:bg-rose-500/25 border border-white/10 text-xs transition flex items-center gap-1">
+                  <span>❤️</span><span class="reaction-count text-[11px] text-purple-100">0</span>
+                </button>
+                <button type="button" data-reaction="🥳" class="reaction-btn px-2.5 py-1 rounded-full bg-white/10 hover:bg-amber-500/25 border border-white/10 text-xs transition flex items-center gap-1">
+                  <span>🥳</span><span class="reaction-count text-[11px] text-purple-100">0</span>
+                </button>
+                <button type="button" data-reaction="🥹" class="reaction-btn px-2.5 py-1 rounded-full bg-white/10 hover:bg-sky-500/25 border border-white/10 text-xs transition flex items-center gap-1">
+                  <span>🥹</span><span class="reaction-count text-[11px] text-purple-100">0</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PAGE 2: PHOTO MEMORIES (VIEWER FOR RECIPIENT) -->
+        <div id="reveal-page-1" class="reveal-page hidden">
+          <div class="rounded-2xl bg-slate-950/45 border border-white/15 p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 22H4a2 2 0 0 1-2-2V6"/><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/><circle cx="12" cy="8" r="2"/><rect width="16" height="16" x="6" y="2" rx="2"/></svg>
+                <span>Photo Memories</span>
+              </span>
+              <span id="photo-count-badge" class="text-[11px] text-purple-200/75">0 photos</span>
+            </div>
+
+            <div id="photo-empty-state" class="rounded-xl bg-white/[0.04] border border-dashed border-white/20 p-6 text-center">
+              <svg class="w-8 h-8 text-purple-300/60 mx-auto mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+              <p class="text-xs sm:text-sm text-purple-100/85 font-medium">No photos attached yet</p>
+              <p class="text-[11px] text-purple-200/65 mt-1">If you're creating this card, open Share / Customize to insert photos.</p>
+            </div>
+
+            <div id="photo-gallery-grid" class="hidden grid gap-2.5 max-h-72 overflow-y-auto pr-1">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- PAGE 3: SCRATCH-OFF BIRTHDAY THOUGHTS -->
+        <div id="reveal-page-2" class="reveal-page hidden">
+          <div class="rounded-2xl bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-rose-500/15 border border-amber-300/30 p-4">
+            <div class="flex items-center justify-between mb-2.5">
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
+                <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
+                <span>Scratch to Reveal My Wishes</span>
+              </span>
+              <button id="scratch-instant-btn" type="button" class="text-[11px] text-amber-200/80 hover:text-amber-100 underline underline-offset-2">
+                Reveal
+              </button>
+            </div>
+            <div class="relative w-full min-h-[190px] rounded-xl overflow-hidden bg-slate-950/75 border border-amber-300/25 flex items-center justify-center p-4 select-none">
+              <div id="scratch-wishes-content" class="z-0 w-full space-y-2.5 text-left">
+                <div class="flex items-start gap-2.5">
+                  <span class="w-6 h-6 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span>
+                  <div>
+                    <p class="text-xs font-bold text-amber-200">Health &amp; Joy</p>
+                    <p class="text-[11px] text-slate-200 leading-snug">Wishing you endless good health, peace of mind, and reasons to smile every single day!</p>
+                  </div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <span class="w-6 h-6 rounded-full bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span>
+                  <div>
+                    <p class="text-xs font-bold text-amber-200">Big Wins</p>
+                    <p class="text-[11px] text-slate-200 leading-snug">May this new chapter bring exciting breakthroughs and every goal you’ve been dreaming of!</p>
+                  </div>
+                </div>
+                <div class="flex items-start gap-2.5">
+                  <span class="w-6 h-6 rounded-full bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0 mt-0.5"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span>
+                  <div>
+                    <p class="text-xs font-bold text-amber-200">Adventures</p>
+                    <p class="text-[11px] text-slate-200 leading-snug">Here’s to spontaneous trips, late-night laughs, and memories you’ll treasure forever!</p>
+                  </div>
+                </div>
+              </div>
+              <canvas id="scratch-canvas" class="absolute inset-0 w-full h-full z-10 cursor-pointer touch-none"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- PAGE 4: SAVE MEMORIES & SHARE FINALE -->
+        <div id="reveal-page-3" class="reveal-page hidden space-y-3">
+          <div class="rounded-2xl bg-slate-950/45 border border-white/10 p-5 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-300/30 text-amber-300 flex items-center justify-center mx-auto mb-3">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.79 0l2.96 2.66"/><path d="m18 15-2-2"/><path d="m15 18-2-2"/></svg>
+            </div>
+            <h2 class="font-serif-display text-xl font-bold text-white">Save This Memory</h2>
+            <p class="text-xs text-purple-200/80 mt-1.5 leading-relaxed">
+              Download a keepsake card with your letter and favorite photo, or share this interactive card on WhatsApp.
+            </p>
+          </div>
+
+          <button id="save-memory-btn" type="button"
+            class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:brightness-110 active:scale-[0.98] text-slate-950 font-bold text-sm shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/><path d="m9 10 2 2 4-4"/></svg>
+            <span id="save-memory-label">Save Memories Keepsake</span>
+          </button>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="reveal-whatsapp-btn" type="button"
+              class="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              <span>Share on WhatsApp</span>
+            </button>
+            <button id="confetti-burst-btn" type="button"
+              class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 active:scale-[0.98] border border-white/15 text-white font-semibold text-xs sm:text-sm transition flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+              <span>More Confetti</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step-by-Step Page Navigation -->
+        <div class="mt-5 pt-4 border-t border-white/10 flex items-center justify-between gap-3">
+          <button id="page-prev-btn" type="button"
+            class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition flex items-center gap-1.5 disabled:opacity-35 disabled:pointer-events-none">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            <span>Back</span>
+          </button>
+
+          <button id="page-next-btn" type="button"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-500/25 transition flex items-center justify-center gap-1.5">
+            <span id="page-next-label">Next: Photo Memories</span>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Subtle Footer -->
+  <footer class="w-full max-w-md text-center z-10 pb-2">
+    <button id="customize-footer-btn" type="button"
+      class="text-xs text-purple-300/60 hover:text-purple-200 underline underline-offset-4 transition">
+      Personalize name, message &amp; WhatsApp link
+    </button>
+  </footer>
+
+  <!-- Customize & Share on WhatsApp Modal -->
+  <div id="share-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-[#181030] border border-purple-400/25 p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-serif-display text-xl font-bold text-white">Customize &amp; Share</h3>
+        <button id="close-share-modal-btn" type="button" aria-label="Close modal"
+          class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <form id="customize-form" class="space-y-3.5">
+        <div>
+          <label for="input-recipient" class="block text-xs font-medium text-purple-200 mb-1">Birthday Person's Name</label>
+          <input id="input-recipient" type="text" maxlength="40" placeholder="e.g. Aarav"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
+        </div>
+
+        <div>
+          <label for="input-sender" class="block text-xs font-medium text-purple-200 mb-1">Your Name</label>
+          <input id="input-sender" type="text" maxlength="40" placeholder="e.g. Priya"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
+        </div>
+
+        <div>
+          <label for="input-message" class="block text-xs font-medium text-purple-200 mb-1">Birthday Message</label>
+          <textarea id="input-message" rows="3" maxlength="350" placeholder="Write your heartfelt birthday wish..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400 resize-none"></textarea>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="block text-xs font-medium text-purple-200">Birthday Photos <span class="text-purple-300/60">(optional)</span></label>
+            <label for="photo-upload-input" class="cursor-pointer px-2.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold transition flex items-center gap-1">
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/><line x1="16" x2="22" y1="5" y2="5"/><line x1="19" x2="19" y1="2" y2="8"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+              <span>Add Photos</span>
+            </label>
+            <input id="photo-upload-input" type="file" accept="image/*" multiple class="hidden" />
+          </div>
+          <div id="modal-photo-preview" class="flex flex-wrap gap-2">
+            <span class="text-[11px] text-purple-300/55">No photos selected yet.</span>
+          </div>
+        </div>
+
+        <div>
+          <label for="input-hosted-url" class="block text-xs font-medium text-purple-200 mb-1">
+            GitHub Pages URL <span class="text-purple-300/60">(auto-detected once hosted)</span>
+          </label>
+          <input id="input-hosted-url" type="url" placeholder="https://yourusername.github.io/birthday-card/"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs text-white placeholder-purple-300/40 focus:outline-none focus:border-amber-400" />
+          <p class="mt-1.5 text-[11px] text-purple-200/70 leading-snug">Your name, message &amp; photos are packed inside the share link — the receiver sees exactly what you made.</p>
+        </div>
+
+        <div class="pt-2 flex flex-col gap-2">
+          <button type="submit"
+            class="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm transition">
+            Apply &amp; Preview Card
+          </button>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button id="modal-copy-link-btn" type="button"
+              class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition flex items-center justify-center gap-1.5">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span>Copy Share Link</span>
+            </button>
+
+            <button id="modal-whatsapp-btn" type="button"
+              class="py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition flex items-center justify-center gap-1.5">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+              <span>Send in WhatsApp</span>
+            </button>
+          </div>
+        </div>
+        <div id="wa-ready-box" class="hidden mt-2 rounded-xl bg-emerald-500/15 border border-emerald-400/35 p-3 text-center space-y-2">
+          <p class="text-[11px] font-medium text-emerald-200">Card &amp; photos saved! Tap below if WhatsApp didn't open:</p>
+          <a id="wa-direct-link" href="https://wa.me/" target="_blank" rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
+            <span>Open WhatsApp Now</span>
+          </a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-full bg-slate-900/95 border border-white/20 text-xs font-medium text-white shadow-xl">
+    Copied!
+  </div>
+
+  <script id="gas-init-data" type="application/json">{}</script>
+  <script>
+    // ---------- State & URL Param Initialization ----------
+    const defaultData = {
+      to: 'Alex',
+      from: 'Your Friend',
+      msg: 'Wishing you a year filled with laughter, unforgettable adventures, and everything that makes you smile. Thank you for being such an amazing part of my life!',
+      hostedUrl: '',
+      bakedPhotos: []
+    };
+
+    let gasInjected = null;
+    try {
+      const gasEl = document.getElementById('gas-init-data');
+      if (gasEl && gasEl.textContent.trim()) {
+        const parsed = JSON.parse(gasEl.textContent.trim());
+        if (parsed && (parsed.execUrl || parsed.to || parsed.from || parsed.msg || (parsed.photos && parsed.photos.length))) {
+          gasInjected = parsed;
+        }
+      }
+    } catch {}
+
+    // ---------- Share-link codec: whole card (text + photos) lives in the URL #hash ----------
+    function b64uEncode(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function b64uDecode(s) {
+      s = s.replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      const bin = atob(s);
+      return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+    }
+    const JPEG_PREFIX = 'data:image/jpeg;base64,';
+    let sharedCard = null;
+    try {
+      const m = window.location.hash.match(/[#&]card=([^&]+)/);
+      if (m) {
+        const parsed = JSON.parse(b64uDecode(m[1]));
+        if (parsed && typeof parsed === 'object') {
+          parsed.photos = (Array.isArray(parsed.p) ? parsed.p : [])
+            .filter((x) => typeof x === 'string' && /^[A-Za-z0-9+/=]+$/.test(x))
+            .map((x) => JPEG_PREFIX + x);
+          sharedCard = parsed;
+        }
+      }
+    } catch {}
+
+    const params = new URLSearchParams(window.location.search);
+    const pick = (key) => ((gasInjected && gasInjected[key]) || (sharedCard && sharedCard[key]) || params.get(key) || defaultData[key]);
+    const state = {
+      to: String(pick('to')).trim() || defaultData.to,
+      from: String(pick('from')).trim() || defaultData.from,
+      msg: String(pick('msg')).trim() || defaultData.msg,
+      hostedUrl: (gasInjected && gasInjected.execUrl) ? gasInjected.execUrl : '',
+      soundEnabled: true,
+      candlesLit: [true, true, true],
+      blowProgress: 0,
+      micActive: false,
+      audioCtx: null,
+      analyser: null,
+      micStream: null,
+      rafId: null,
+      holdInterval: null,
+      openedGifts: new Set(),
+      photos: [],
+      revealPage: 0,
+      reactions: { '❤️': 0, '🥳': 0, '🥹': 0 },
+      scratchRevealed: false,
+      savedCount: 0
+    };
+
+    const bonusWishes = [
+      { label: 'Health & Joy', icon: 'heart', text: 'Wishing you endless good health, peace of mind, and reasons to smile every single day!' },
+      { label: 'Big Wins', icon: 'trophy', text: 'May this new chapter bring exciting breakthroughs and every goal you’ve been dreaming of!' },
+      { label: 'Adventures', icon: 'compass', text: 'Here’s to spontaneous trips, late-night laughs, and memories you’ll treasure forever!' }
+    ];
+
+    // ---------- DOM Elements ----------
+    const stageEnvelope = document.getElementById('stage-envelope');
+    const stageCake = document.getElementById('stage-cake');
+    const stageReveal = document.getElementById('stage-reveal');
+
+    const envRecipient = document.getElementById('env-recipient');
+    const envSender = document.getElementById('env-sender');
+    const cardRecipient = document.getElementById('card-recipient');
+    const cardSender = document.getElementById('card-sender');
+    const cardMessage = document.getElementById('card-message');
+
+    const blowMeterBar = document.getElementById('blow-meter-bar');
+    const micStatusText = document.getElementById('mic-status-text');
+    const micDot = document.getElementById('mic-dot');
+    const candlesLeftText = document.getElementById('candles-left-text');
+    const candleHalo = document.getElementById('candle-halo');
+    const enableMicBtn = document.getElementById('enable-mic-btn');
+    const enableMicLabel = document.getElementById('enable-mic-label');
+    const holdBlowBtn = document.getElementById('hold-blow-btn');
+    const holdBlowLabel = document.getElementById('hold-blow-label');
+
+    const shareModal = document.getElementById('share-modal');
+    const toastEl = document.getElementById('toast');
+
+    // ---------- Helper: Toast ----------
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+    }
+
+    // ---------- Helper: Ambient Sparkles ----------
+    function createSparkles() {
+      const container = document.getElementById('sparkles-container');
+      container.innerHTML = '';
+      const colors = ['#fde047', '#f472b6', '#a78bfa', '#38bdf8', '#ffffff'];
+      for (let i = 0; i < 22; i++) {
+        const dot = document.createElement('span');
+        const size = Math.random() * 4 + 2;
+        dot.className = 'sparkle-dot';
+        dot.style.width = `${size}px`;
+        dot.style.height = `${size}px`;
+        dot.style.left = `${Math.random() * 100}%`;
+        dot.style.background = colors[i % colors.length];
+        dot.style.animationDuration = `${Math.random() * 10 + 8}s`;
+        dot.style.animationDelay = `${Math.random() * 8}s`;
+        container.appendChild(dot);
+      }
+    }
+
+    // ---------- Web Audio Synthesized Sounds ----------
+    function ensureAudioCtx() {
+      if (!state.audioCtx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) state.audioCtx = new AudioCtx();
+      }
+      if (state.audioCtx && state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playChime(notes = [523.25, 659.25, 783.99, 1046.5], step = 0.09) {
+      if (!state.soundEnabled) return;
+      ensureAudioCtx();
+      if (!state.audioCtx) return;
+      const now = state.audioCtx.currentTime;
+      notes.forEach((freq, idx) => {
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + idx * step);
+        gain.gain.setValueAtTime(0.001, now + idx * step);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + idx * step + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * step + 0.45);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(now + idx * step);
+        osc.stop(now + idx * step + 0.5);
+      });
+    }
+
+    function playHappyBirthdaySnippet() {
+      if (!state.soundEnabled) return;
+      const melody = [
+        [392, 0.0], [392, 0.22], [440, 0.45], [392, 0.75], [523.25, 1.05], [493.88, 1.38]
+      ];
+      ensureAudioCtx();
+      if (!state.audioCtx) return;
+      const now = state.audioCtx.currentTime;
+      melody.forEach(([freq, offset]) => {
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + offset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.35);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.38);
+      });
+    }
+
+    // ---------- Sync Text & Gifts ----------
+    function syncCardText() {
+      envRecipient.textContent = state.to;
+      envSender.textContent = state.from;
+      cardRecipient.textContent = state.to;
+      cardSender.textContent = state.from;
+      cardMessage.textContent = state.msg;
+      const letterTo = document.getElementById('letter-to-name');
+      if (letterTo) letterTo.textContent = state.to;
+    }
+
+
+
+    // ---------- Candle Blow Logic ----------
+    function updateCandlesUI(intensity = 0) {
+      const litCount = state.candlesLit.filter(Boolean).length;
+      candlesLeftText.textContent = `${litCount} / 3 lit`;
+      candleHalo.style.opacity = litCount > 0 ? String(0.35 + litCount * 0.2) : '0';
+
+      state.candlesLit.forEach((lit, idx) => {
+        const flame = document.getElementById(`flame-${idx}`);
+        const smoke = document.getElementById(`smoke-${idx}`);
+        if (lit) {
+          flame.style.opacity = '1';
+          const lean = Math.min(28, intensity * 0.45);
+          const scale = Math.max(0.55, 1 - intensity * 0.005);
+          flame.style.setProperty('--lean', `${lean}deg`);
+          flame.style.setProperty('--flame-scale', scale.toFixed(2));
+          smoke.classList.remove('active');
+        } else {
+          if (flame.style.opacity !== '0') {
+            flame.style.opacity = '0';
+            smoke.classList.add('active');
+          }
+        }
+      });
+    }
+
+    function extinguishNextCandle() {
+      const idx = state.candlesLit.findIndex(Boolean);
+      if (idx === -1) return;
+      state.candlesLit[idx] = false;
+      updateCandlesUI(0);
+      playChime([320, 220], 0.04);
+
+      if (state.candlesLit.every((c) => !c)) {
+        stopMic();
+        stopHoldBlow();
+        setTimeout(triggerCelebrationReveal, 650);
+      }
+    }
+
+    function applyBlowStrength(strength) {
+      blowMeterBar.style.width = `${Math.min(100, Math.round(strength))}%`;
+      updateCandlesUI(strength);
+
+      if (strength > 34) {
+        state.blowProgress += (strength - 28) * 0.045;
+        if (state.blowProgress >= 100) {
+          state.blowProgress = 0;
+          extinguishNextCandle();
+        }
+      } else {
+        state.blowProgress = Math.max(0, state.blowProgress - 0.35);
+      }
+    }
+
+    // ---------- Microphone Detection ----------
+    async function startMic() {
+      if (state.micActive) {
+        stopMic();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Mic not supported here — use "Hold to Blow"!');
+        return;
+      }
+      try {
+        ensureAudioCtx();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        });
+        state.micStream = stream;
+        const source = state.audioCtx.createMediaStreamSource(stream);
+        const analyser = state.audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        state.analyser = analyser;
+        state.micActive = true;
+
+        micDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+        micStatusText.lastElementChild.textContent = 'Listening — blow into mic!';
+        enableMicLabel.textContent = 'Stop Mic';
+
+        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+        function loop() {
+          if (!state.micActive) return;
+          analyser.getByteFrequencyData(dataArray);
+          let sum = 0;
+          const bins = Math.min(24, dataArray.length);
+          for (let i = 0; i < bins; i++) sum += dataArray[i];
+          const avg = sum / bins;
+          const normalized = Math.min(100, Math.max(0, (avg - 18) * 1.15));
+          applyBlowStrength(normalized);
+          state.rafId = requestAnimationFrame(loop);
+        }
+        loop();
+      } catch (err) {
+        micDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+        micStatusText.lastElementChild.textContent = 'Mic blocked — use Hold to Blow';
+        showToast('Mic permission denied. Use "Hold to Blow" instead!');
+      }
+    }
+
+    function stopMic() {
+      state.micActive = false;
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+      }
+      if (state.micStream) {
+        state.micStream.getTracks().forEach((t) => t.stop());
+        state.micStream = null;
+      }
+      micDot.className = 'w-2 h-2 rounded-full bg-slate-400';
+      micStatusText.lastElementChild.textContent = 'Mic not active';
+      enableMicLabel.textContent = 'Use Mic to Blow';
+      blowMeterBar.style.width = '0%';
+      updateCandlesUI(0);
+    }
+
+    // ---------- Hold-to-Blow Fallback ----------
+    function startHoldBlow(e) {
+      if (e) e.preventDefault();
+      if (state.holdInterval) return;
+      holdBlowLabel.textContent = 'Blowing...';
+      state.holdInterval = setInterval(() => {
+        applyBlowStrength(85);
+      }, 60);
+    }
+
+    function stopHoldBlow() {
+      if (state.holdInterval) {
+        clearInterval(state.holdInterval);
+        state.holdInterval = null;
+      }
+      holdBlowLabel.textContent = 'Hold to Blow';
+      if (!state.micActive) {
+        blowMeterBar.style.width = '0%';
+        updateCandlesUI(0);
+      }
+    }
+
+    // ---------- Celebration & Transitions ----------
+    function fireConfetti() {
+      if (typeof confetti === 'function') {
+        confetti({
+          particleCount: 90,
+          spread: 75,
+          origin: { y: 0.6 },
+          colors: ['#fde047', '#f472b6', '#38bdf8', '#a78bfa', '#34d399']
+        });
+        setTimeout(() => {
+          confetti({
+            particleCount: 55,
+            angle: 60,
+            spread: 55,
+            origin: { x: 0 }
+          });
+          confetti({
+            particleCount: 55,
+            angle: 120,
+            spread: 55,
+            origin: { x: 1 }
+          });
+        }, 280);
+      }
+    }
+
+    function triggerCelebrationReveal() {
+      document.body.classList.add('celebrating');
+      stageCake.classList.add('hidden');
+      stageReveal.classList.remove('hidden');
+      setRevealPage(0);
+      fireConfetti();
+      playHappyBirthdaySnippet();
+    }
+
+    function resetToCake() {
+      document.body.classList.remove('celebrating');
+      state.candlesLit = [true, true, true];
+      state.blowProgress = 0;
+      blowMeterBar.style.width = '0%';
+      updateCandlesUI(0);
+      stageReveal.classList.add('hidden');
+      stageEnvelope.classList.add('hidden');
+      stageCake.classList.remove('hidden');
+    }
+
+    // ---------- Share Link Builder (GitHub Pages Ready) ----------
+    function shrinkPhoto(src, maxDim, quality) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const k = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * k));
+          c.height = Math.max(1, Math.round(img.height * k));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          try { resolve(c.toDataURL('image/jpeg', quality).slice(JPEG_PREFIX.length)); }
+          catch { resolve(null); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+    }
+
+    const MAX_PHOTO_CHARS = 60000; // keeps the link safe for WhatsApp (~65k char message limit)
+    async function packPhotos() {
+      if (!state.photos.length) return [];
+      const steps = [[480, 0.7], [400, 0.6], [320, 0.55], [260, 0.5], [200, 0.45], [150, 0.4]];
+      let packed = [];
+      for (const [dim, q] of steps) {
+        packed = (await Promise.all(state.photos.map((p) => shrinkPhoto(p, dim, q)))).filter(Boolean);
+        if (packed.reduce((n, x) => n + x.length, 0) <= MAX_PHOTO_CHARS) break;
+      }
+      return packed;
+    }
+
+    async function buildShareUrl() {
+      const baseInput = document.getElementById('input-hosted-url').value.trim();
+      let base = baseInput || state.hostedUrl;
+      if (!base) {
+        const loc = window.location.href.split('#')[0].split('?')[0];
+        base = (loc.startsWith('http') && !loc.includes('googleusercontent.com'))
+          ? loc
+          : 'https://yourusername.github.io/birthday-card/';
+      }
+      const payload = { to: state.to, from: state.from, msg: state.msg, p: await packPhotos() };
+      return `${base.split('#')[0].split('?')[0]}#card=${b64uEncode(JSON.stringify(payload))}`;
+    }
+
+    async function openWhatsAppShare() {
+      const popup = window.open('', '_blank'); // opened synchronously so mobile browsers don't block it
+      const shareUrl = await buildShareUrl();
+      const text = `🎂 Happy Birthday ${state.to}! 🎉\nI made an interactive birthday card for you — open it and blow out the candles on your phone!\n\n👉 ${shareUrl}`;
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      const readyBox = document.getElementById('wa-ready-box');
+      const directLink = document.getElementById('wa-direct-link');
+      if (readyBox && directLink) {
+        directLink.href = waUrl;
+        readyBox.classList.remove('hidden');
+      }
+      if (popup) { popup.location.href = waUrl; }
+    }
+
+    async function copyShareLink() {
+      const shareUrl = await buildShareUrl();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(shareUrl).then(() => {
+          showToast('Link copied — includes your message & photos!');
+        }).catch(() => fallbackCopy(shareUrl));
+      } else {
+        fallbackCopy(shareUrl);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Link copied — includes your message & photos!');
+      } catch {
+        showToast('Could not copy automatically.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // ---------- Modal Open/Close ----------
+    function openShareModal() {
+      document.getElementById('input-recipient').value = state.to;
+      document.getElementById('input-sender').value = state.from;
+      document.getElementById('input-message').value = state.msg;
+      document.getElementById('input-hosted-url').value = state.hostedUrl;
+      shareModal.classList.remove('hidden');
+    }
+
+    function closeShareModal() {
+      shareModal.classList.add('hidden');
+    }
+
+    // ---------- Event Listeners ----------
+    document.getElementById('open-card-btn').addEventListener('click', () => {
+      playChime([523.25, 659.25, 783.99], 0.08);
+      stageEnvelope.classList.add('hidden');
+      stageCake.classList.remove('hidden');
+      updateCandlesUI(0);
+    });
+
+    document.getElementById('sound-toggle-btn').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('sound-label').textContent = state.soundEnabled ? 'Sound On' : 'Muted';
+      const iconEl = document.getElementById('sound-icon');
+      if (iconEl) {
+        iconEl.innerHTML = state.soundEnabled
+          ? '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'
+          : '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>';
+      }
+    });
+
+    enableMicBtn.addEventListener('click', startMic);
+
+    holdBlowBtn.addEventListener('mousedown', startHoldBlow);
+    holdBlowBtn.addEventListener('touchstart', startHoldBlow, { passive: false });
+    window.addEventListener('mouseup', stopHoldBlow);
+    window.addEventListener('touchend', stopHoldBlow);
+
+    document.getElementById('relight-btn').addEventListener('click', resetToCake);
+    document.getElementById('confetti-burst-btn').addEventListener('click', () => {
+      fireConfetti();
+      playChime([587.33, 783.99, 987.77, 1174.66], 0.06);
+    });
+
+    document.getElementById('open-share-modal-btn').addEventListener('click', openShareModal);
+    document.getElementById('customize-footer-btn').addEventListener('click', openShareModal);
+    document.getElementById('reveal-whatsapp-btn').addEventListener('click', openShareModal);
+    document.getElementById('close-share-modal-btn').addEventListener('click', closeShareModal);
+
+    shareModal.addEventListener('click', (e) => {
+      if (e.target === shareModal) closeShareModal();
+    });
+
+    document.getElementById('customize-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.to = document.getElementById('input-recipient').value.trim() || defaultData.to;
+      state.from = document.getElementById('input-sender').value.trim() || defaultData.from;
+      state.msg = document.getElementById('input-message').value.trim() || defaultData.msg;
+      state.hostedUrl = document.getElementById('input-hosted-url').value.trim();
+      syncCardText();
+      closeShareModal();
+      showToast('Card updated!');
+    });
+
+    document.getElementById('modal-copy-link-btn').addEventListener('click', () => {
+      state.to = document.getElementById('input-recipient').value.trim() || defaultData.to;
+      state.from = document.getElementById('input-sender').value.trim() || defaultData.from;
+      state.msg = document.getElementById('input-message').value.trim() || defaultData.msg;
+      state.hostedUrl = document.getElementById('input-hosted-url').value.trim();
+      syncCardText();
+      copyShareLink();
+    });
+
+    document.getElementById('modal-whatsapp-btn').addEventListener('click', () => {
+      state.to = document.getElementById('input-recipient').value.trim() || defaultData.to;
+      state.from = document.getElementById('input-sender').value.trim() || defaultData.from;
+      state.msg = document.getElementById('input-message').value.trim() || defaultData.msg;
+      state.hostedUrl = document.getElementById('input-hosted-url').value.trim();
+      syncCardText();
+      openWhatsAppShare();
+    });
+
+    // ---------- Local Persistence, Step Navigation & Photos ----------
+    const STORAGE_KEY = 'bday_card_memories_v2';
+    const PAGE_TITLES = [
+      '1 / 4 · Your Letter',
+      '2 / 4 · Photo Memories',
+      '3 / 4 · Surprise Pass',
+      '4 / 4 · Save & Share'
+    ];
+    const NEXT_LABELS = [
+      'Next: Photo Memories',
+      'Next: Surprise Pass',
+      'Next: Save & Share',
+      'Done'
+    ];
+
+    function setRevealPage(pageIdx) {
+      state.revealPage = Math.max(0, Math.min(3, pageIdx));
+      document.querySelectorAll('.reveal-page').forEach((el, idx) => {
+        el.classList.toggle('hidden', idx !== state.revealPage);
+      });
+      document.getElementById('reveal-step-label').textContent = PAGE_TITLES[state.revealPage];
+      document.getElementById('page-prev-btn').disabled = state.revealPage === 0;
+
+      const nextBtn = document.getElementById('page-next-btn');
+      if (state.revealPage === 3) {
+        nextBtn.classList.add('hidden');
+      } else {
+        nextBtn.classList.remove('hidden');
+        document.getElementById('page-next-label').textContent = NEXT_LABELS[state.revealPage];
+      }
+
+      if (state.revealPage === 2 && !state.scratchRevealed) {
+        setTimeout(initScratchCanvas, 60);
+      }
+    }
+
+    document.getElementById('page-prev-btn').addEventListener('click', () => {
+      setRevealPage(state.revealPage - 1);
+      playChime([587.33, 659.25], 0.04);
+    });
+    document.getElementById('page-next-btn').addEventListener('click', () => {
+      setRevealPage(state.revealPage + 1);
+      playChime([659.25, 783.99], 0.04);
+    });
+
+    function loadSavedMemories() {
+      if (sharedCard) {
+        state.photos = [...sharedCard.photos];
+        return;
+      }
+      const hasSharedGas = Boolean(gasInjected && (gasInjected.fromId || (Array.isArray(gasInjected.photos) && gasInjected.photos.length > 0)));
+      if (hasSharedGas) {
+        state.photos = Array.isArray(gasInjected.photos) ? [...gasInjected.photos] : [];
+        return;
+      }
+      if (Array.isArray(defaultData.bakedPhotos) && defaultData.bakedPhotos.length > 0) {
+        state.photos = [...defaultData.bakedPhotos];
+      }
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.photos) && parsed.photos.length > 0) state.photos = parsed.photos;
+          if (parsed.reactions) state.reactions = { ...state.reactions, ...parsed.reactions };
+          if (typeof parsed.savedCount === 'number') state.savedCount = parsed.savedCount;
+        }
+      } catch {}
+    }
+
+    function persistMemories() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          to: state.to,
+          from: state.from,
+          msg: state.msg,
+          photos: state.photos.slice(0, 8),
+          reactions: state.reactions,
+          savedCount: state.savedCount,
+          savedAt: new Date().toISOString()
+        }));
+      } catch {}
+    }
+
+    // ---------- Wax-Sealed Main Letter Envelope ----------
+    let letterEnvOpen = false;
+    function setEnvelopeOpen(open) {
+      letterEnvOpen = open;
+      const wrapper = document.getElementById('letter-env-wrapper');
+      const toggleBtn = document.getElementById('toggle-letter-env-btn');
+      const hint = document.getElementById('env-tap-hint');
+      if (open) {
+        wrapper.classList.add('open');
+        toggleBtn.textContent = 'Fold Letter';
+        hint.textContent = 'Letter unsealed!';
+      } else {
+        wrapper.classList.remove('open');
+        toggleBtn.textContent = 'Open Letter';
+        hint.textContent = 'Tap the wax seal to unseal your letter';
+      }
+    }
+
+    document.getElementById('wax-seal-btn').addEventListener('click', () => {
+      setEnvelopeOpen(true);
+      playChime([523.25, 659.25, 783.99], 0.06);
+    });
+    const envPocketEl = document.getElementById('env-closed-pocket');
+    let touchStartY = null;
+    envPocketEl.addEventListener('touchstart', (e) => {
+      if (e.touches[0]) touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    envPocketEl.addEventListener('touchend', (e) => {
+      if (touchStartY !== null && e.changedTouches[0]) {
+        const dy = touchStartY - e.changedTouches[0].clientY;
+        if (dy > 28 && !letterEnvOpen) {
+          setEnvelopeOpen(true);
+          playChime([523.25, 659.25, 783.99], 0.06);
+        }
+      }
+      touchStartY = null;
+    }, { passive: true });
+    envPocketEl.addEventListener('click', (e) => {
+      if (e.target.closest('#wax-seal-btn')) return;
+      setEnvelopeOpen(!letterEnvOpen);
+      if (letterEnvOpen) playChime([523.25, 659.25, 783.99], 0.06);
+    });
+    document.getElementById('toggle-letter-env-btn').addEventListener('click', () => {
+      setEnvelopeOpen(!letterEnvOpen);
+      if (letterEnvOpen) playChime([523.25, 659.25, 783.99], 0.06);
+    });
+
+    // ---------- Photo Memories Upload & Gallery ----------
+    function renderPhotos() {
+      const emptyEl = document.getElementById('photo-empty-state');
+      const gridEl = document.getElementById('photo-gallery-grid');
+      const countBadge = document.getElementById('photo-count-badge');
+      const modalPreview = document.getElementById('modal-photo-preview');
+      if (countBadge) countBadge.textContent = `${state.photos.length} ${state.photos.length === 1 ? 'photo' : 'photos'}`;
+
+      if (modalPreview) {
+        modalPreview.innerHTML = '';
+        if (!state.photos.length) {
+          modalPreview.innerHTML = '<span class="text-[11px] text-purple-300/55">No photos selected yet.</span>';
+        } else {
+          state.photos.forEach((src, idx) => {
+            const thumb = document.createElement('div');
+            thumb.className = 'relative w-12 h-12 rounded-lg overflow-hidden border border-white/20';
+            thumb.innerHTML = `<img src="${src}" alt="Thumb ${idx + 1}" class="w-full h-full object-cover" /><button type="button" aria-label="Remove photo" class="absolute top-0 right-0 w-4 h-4 bg-black/75 text-white text-[10px] flex items-center justify-center">×</button>`;
+            thumb.querySelector('button').addEventListener('click', () => {
+              state.photos.splice(idx, 1);
+              persistMemories();
+              renderPhotos();
+            });
+            modalPreview.appendChild(thumb);
+          });
+        }
+      }
+
+      if (!state.photos.length) {
+        emptyEl.classList.remove('hidden');
+        gridEl.classList.add('hidden');
+        gridEl.innerHTML = '';
+        return;
+      }
+      emptyEl.classList.add('hidden');
+      gridEl.classList.remove('hidden');
+      gridEl.className = state.photos.length === 1
+        ? 'grid grid-cols-1 gap-2.5 max-h-72 overflow-y-auto pr-1'
+        : 'grid grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1';
+      gridEl.innerHTML = '';
+      state.photos.forEach((src, idx) => {
+        const card = document.createElement('div');
+        card.className = 'rounded-xl overflow-hidden bg-white p-1.5 pb-4 shadow-md';
+        const imgClass = state.photos.length === 1
+          ? 'w-full max-h-56 object-contain bg-slate-900 rounded-lg'
+          : 'w-full aspect-square object-cover rounded-lg';
+        card.innerHTML = `<img src="${src}" alt="Birthday memory ${idx + 1}" class="${imgClass}" />`;
+        gridEl.appendChild(card);
+      });
+    }
+
+    function compressImageFile(file, maxDim = 560, quality = 0.68) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            try {
+              resolve(c.toDataURL('image/jpeg', quality));
+            } catch {
+              resolve(ev.target.result);
+            }
+          };
+          img.onerror = () => resolve(ev.target ? ev.target.result : null);
+          img.src = ev.target.result;
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById('photo-upload-input').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      for (const file of files.slice(0, 6)) {
+        const compressed = await compressImageFile(file);
+        if (compressed) state.photos.push(compressed);
+      }
+      persistMemories();
+      renderPhotos();
+      e.target.value = '';
+      showToast('Photo(s) added!');
+    });
+
+    // ---------- Reactions ----------
+    function syncReactionsUI() {
+      document.querySelectorAll('.reaction-btn').forEach((btn) => {
+        const key = btn.getAttribute('data-reaction');
+        btn.querySelector('.reaction-count').textContent = String(state.reactions[key] || 0);
+      });
+    }
+
+    document.querySelectorAll('.reaction-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-reaction');
+        state.reactions[key] = (state.reactions[key] || 0) + 1;
+        syncReactionsUI();
+        persistMemories();
+        playChime([783.99, 1046.5], 0.05);
+      });
+    });
+
+    // ---------- Scratch-Off Golden Ticket ----------
+    function initScratchCanvas() {
+      const canvas = document.getElementById('scratch-canvas');
+      if (!canvas) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, '#fbbf24');
+      grad.addColorStop(0.5, '#f59e0b');
+      grad.addColorStop(1, '#d97706');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = 'rgba(15, 10, 30, 0.78)';
+      ctx.font = 'bold 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✨ Scratch here to reveal your gift pass ✨', canvas.width / 2, canvas.height / 2);
+
+      let scratching = false;
+      function scratchAt(clientX, clientY) {
+        const r = canvas.getBoundingClientRect();
+        const x = clientX - r.left;
+        const y = clientY - r.top;
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.arc(x, y, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function checkRevealProgress() {
+        if (state.scratchRevealed) return;
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let cleared = 0;
+        const total = pixels.length / 16;
+        for (let i = 3; i < pixels.length; i += 16) {
+          if (pixels[i] === 0) cleared++;
+        }
+        if (cleared / total > 0.45) {
+          revealScratchTicket();
+        }
+      }
+
+      canvas.onmousedown = (e) => { scratching = true; scratchAt(e.clientX, e.clientY); };
+      canvas.onmousemove = (e) => { if (scratching) { scratchAt(e.clientX, e.clientY); checkRevealProgress(); } };
+      canvas.onmouseup = () => { scratching = false; };
+      canvas.ontouchstart = (e) => {
+        e.preventDefault();
+        scratching = true;
+        if (e.touches[0]) scratchAt(e.touches[0].clientX, e.touches[0].clientY);
+      };
+      canvas.ontouchmove = (e) => {
+        e.preventDefault();
+        if (scratching && e.touches[0]) {
+          scratchAt(e.touches[0].clientX, e.touches[0].clientY);
+          checkRevealProgress();
+        }
+      };
+      canvas.ontouchend = () => { scratching = false; };
+    }
+
+    function revealScratchTicket() {
+      state.scratchRevealed = true;
+      const canvas = document.getElementById('scratch-canvas');
+      if (canvas) {
+        canvas.style.transition = 'opacity 0.4s ease';
+        canvas.style.opacity = '0';
+        canvas.style.pointerEvents = 'none';
+      }
+      playChime([523.25, 659.25, 783.99, 1046.5], 0.06);
+      fireConfetti();
+    }
+
+    document.getElementById('scratch-instant-btn').addEventListener('click', revealScratchTicket);
+
+    // ---------- Save Memories Keepsake (Local + PNG Download) ----------
+    function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+      const words = text.split(/\s+/);
+      let line = '';
+      let currentY = y;
+      for (let i = 0; i < words.length; i++) {
+        const testLine = line + words[i] + ' ';
+        if (ctx.measureText(testLine).width > maxWidth && i > 0) {
+          ctx.fillText(line.trim(), x, currentY);
+          line = words[i] + ' ';
+          currentY += lineHeight;
+        } else {
+          line = testLine;
+        }
+      }
+      if (line.trim()) ctx.fillText(line.trim(), x, currentY);
+      return currentY + lineHeight;
+    }
+
+    function downloadKeepsakeCanvas(c) {
+      try {
+        const link = document.createElement('a');
+        link.download = `birthday-memory-${state.to.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+        link.href = c.toDataURL('image/png');
+        link.click();
+      } catch {}
+      document.getElementById('save-memory-label').textContent = `Saved (${state.savedCount}) — Download Again`;
+      playChime([523.25, 659.25, 783.99, 1046.5], 0.06);
+      showToast('Memory saved & keepsake card downloaded!');
+    }
+
+    function saveMemoriesKeepsake() {
+      state.savedCount += 1;
+      persistMemories();
+
+      const c = document.createElement('canvas');
+      c.width = 900;
+      c.height = state.photos.length > 0 ? 1150 : 760;
+      const ctx = c.getContext('2d');
+
+      const bg = ctx.createLinearGradient(0, 0, 900, c.height);
+      bg.addColorStop(0, '#2e1654');
+      bg.addColorStop(0.55, '#190e33');
+      bg.addColorStop(1, '#0d071c');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 900, c.height);
+
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.5)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(36, 36, 828, c.height - 72);
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BIRTHDAY KEEPSAKE MEMORY', 450, 105);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 52px Georgia, serif';
+      ctx.fillText(`Happy Birthday, ${state.to}!`, 450, 180);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(80, 230, 740, 320);
+
+      ctx.fillStyle = '#f1f5f9';
+      ctx.font = '26px Inter, sans-serif';
+      ctx.textAlign = 'left';
+      wrapCanvasText(ctx, `"${state.msg}"`, 115, 290, 670, 38);
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = 'bold 24px Inter, sans-serif';
+      ctx.fillText(`— With love, ${state.from}`, 115, 515);
+
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+      ctx.font = '18px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Saved on ${new Date().toLocaleDateString()}`, 450, c.height - 65);
+
+      if (state.photos.length > 0) {
+        const img = new Image();
+        img.onload = () => {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(225, 590, 450, 420);
+          ctx.drawImage(img, 240, 605, 420, 360);
+          downloadKeepsakeCanvas(c);
+        };
+        img.onerror = () => downloadKeepsakeCanvas(c);
+        img.src = state.photos[0];
+      } else {
+        downloadKeepsakeCanvas(c);
+      }
+    }
+
+    document.getElementById('save-memory-btn').addEventListener('click', saveMemoriesKeepsake);
+
+    // ---------- Initialize ----------
+    createSparkles();
+    syncCardText();
+    loadSavedMemories();
+    syncReactionsUI();
+    renderPhotos();
+  </script>
+</body>
+</html>
