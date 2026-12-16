@@ -787,7 +787,7 @@
       toastEl.textContent = msg;
       toastEl.classList.remove('hidden');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 4200);
     }
 
     // ---------- Helper: Ambient Sparkles ----------
@@ -919,14 +919,17 @@
       blowMeterBar.style.width = `${Math.min(100, Math.round(strength))}%`;
       updateCandlesUI(strength);
 
+      const nowTs = performance.now();
+      const dt = Math.min(0.1, Math.max(0, (nowTs - (state.lastBlowTs || nowTs)) / 1000));
+      state.lastBlowTs = nowTs;
       if (strength > 34) {
-        state.blowProgress += (strength - 28) * 0.045;
+        state.blowProgress += (strength - 30) * 0.8 * dt;
         if (state.blowProgress >= 100) {
           state.blowProgress = 0;
           extinguishNextCandle();
         }
       } else {
-        state.blowProgress = Math.max(0, state.blowProgress - 0.35);
+        state.blowProgress = Math.max(0, state.blowProgress - 10 * dt);
       }
     }
 
@@ -937,11 +940,12 @@
         return;
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showToast('Mic not supported here — use "Hold to Blow"!');
+        showToast('Mic not available here — open the link in Chrome/Safari, or use "Hold to Blow"!');
         return;
       }
       try {
         ensureAudioCtx();
+        if (state.audioCtx && state.audioCtx.state === 'suspended') await state.audioCtx.resume();
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
         });
@@ -972,8 +976,9 @@
         loop();
       } catch (err) {
         micDot.className = 'w-2 h-2 rounded-full bg-amber-400';
-        micStatusText.lastElementChild.textContent = 'Mic blocked — use Hold to Blow';
-        showToast('Mic permission denied. Use "Hold to Blow" instead!');
+        const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        micStatusText.lastElementChild.textContent = denied ? 'Mic blocked — allow it in browser settings, or use Hold to Blow' : 'No mic found — use Hold to Blow';
+        showToast(denied ? 'Mic blocked: tap the lock icon, allow Microphone, retry. (In WhatsApp? Open in Chrome/Safari.)' : 'Could not start the mic. Use "Hold to Blow" instead!');
       }
     }
 
